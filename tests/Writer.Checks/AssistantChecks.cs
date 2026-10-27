@@ -1,0 +1,102 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using IndependentOffice.Writer;
+
+internal static class AssistantChecks
+{
+    private static void Require(bool value,string message) { if(!value) throw new Exception(message); }
+    private static string Capture(MainWindow w)=>JsonSerializer.Serialize(DocumentBridge.FromFlow(w.Editor.Document));
+    private sealed class Handler(Func<HttpRequestMessage,CancellationToken,Task<HttpResponseMessage>> response):HttpMessageHandler
+    { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken c) => response(request,c); }
+    internal static List<string> Desktop(string root)
+    {
+        var original=DocxStore.Load(Path.GetFullPath(Path.Combine(root,"../../ui/refresh-2026-10/界面体验.docx")));
+        var blocks=original.Blocks.ToList(); var first=(TextParagraph)blocks[0]; var segments=first.Segments.ToList();
+        segments[0]=segments[0] with {Text="连接成功"+segments[0].Text}; blocks[0]=first with {Segments=segments};
+        var expected=original with {Blocks=blocks}; var actual=DocxStore.Load(Path.Combine(root,"desktop-ai.docx"));
+        Require(JsonSerializer.Serialize(expected)==JsonSerializer.Serialize(actual),"Real AI desktop insertion/save changed other rich content");
+        var window=new MainWindow();window.Editor.ApplyTemplate();window.LoadDocument(Path.Combine(root,"desktop-ai.docx"));
+        Require(Capture(window)==JsonSerializer.Serialize(expected) && !window.WorkspaceDirty,"Real AI desktop artifact reopen differs");
+        return new(){"PASS: real DeepSeek reply inserted and natively saved DOCX restores exact Chinese text, formatting, table, formula and paper without other edits"};
+    }
+    internal static List<string> Run(string root,bool verify)
+    {
+        var results=new List<string>(); var settingsFile=Path.Combine(root,"synthetic-settings.json");
+        var settings=new AiSettings("https://example.invalid/v1/chat/completions","test-model","synthetic-test-key-not-a-secret");
+        if(verify)
+        {
+            Require(AiSettingsStore.Load(settingsFile)==settings,"Fresh process lost encrypted AI settings");
+            var file=Path.Combine(root,"ai-export.docx"); var window=new MainWindow(); window.Editor.ApplyTemplate(); window.LoadDocument(file);
+            Require(DocumentBridge.FromFlow(window.Editor.Document).Paragraphs.Any(p=>p.Segments.Any(s=>s.Text.Contains("AI生成中文"))),"AI DOCX reopen lost inserted text");
+            return new() { "PASS: fresh process decrypts synthetic per-user settings and restores AI-inserted Chinese DOCX" };
+        }
+        AiSettingsStore.Save(settingsFile,settings);
+        Require(AiSettingsStore.Load(settingsFile)==settings && !File.ReadAllText(settingsFile).Contains(settings.ApiKey),"API key stored plaintext");
+        results.Add("PASS: synthetic API key uses Windows current-user DPAPI and settings roundtrip without plaintext key");
+        var badSettings=Path.Combine(root,"incomplete-settings.json");File.WriteAllText(badSettings,"{}");
+        bool incomplete=false;try{AiSettingsStore.Load(badSettings);}catch(InvalidDataException){incomplete=true;}Require(incomplete,"Incomplete settings did not return actionable error");
+        foreach(var url in new[]{"http://example.com/v1/chat/completions","https://user:pass@example.com/v1","https://example.com/path?key=bad","file:///D:/test"})
+        { bool rejected=false; try{ (settings with {Endpoint=url}).Validate(); }catch(InvalidDataException){rejected=true;} Require(rejected,"Unsafe API endpoint accepted"); }
+        Require((settings with {Endpoint="http://127.0.0.1:12345/v1/chat/completions"}).Validate().IsLoopback,"Loopback development endpoint rejected");
+        results.Add("PASS: endpoint validation requires HTTPS except loopback and refuses URL credentials/query secrets");
+        using(var client=new HttpClient(new Handler(async(request,c)=>{
+            var body=await request.Content!.ReadAsStringAsync(c); using var json=JsonDocument.Parse(body);
+            Require(request.RequestUri==new Uri(settings.Endpoint) && request.Headers.Authorization?.Parameter==settings.ApiKey,"Transport endpoint/key differs");
+            Require(json.RootElement.GetProperty("model").GetString()=="test-model" && json.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()=="写中文" && !body.Contains("正文秘密"),"Unexpected context sent");
+            return new(HttpStatusCode.OK) {Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"AI生成中文\\n第二段\"}}]}",Encoding.UTF8,"application/json")};
+        }))) Require(AiService.CompleteAsync(settings,new[]{new AiMessage("user","写中文")},CancellationToken.None,client).GetAwaiter().GetResult()=="AI生成中文\n第二段","Reply parser differs");
+        results.Add("PASS: mocked Chat Completions transport sends exact endpoint/model/bearer/messages and parses Chinese response without implicit document context");
+        foreach(var response in new[]{new HttpResponseMessage(HttpStatusCode.Unauthorized){Content=new StringContent(settings.ApiKey)},new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("invalid-json")},new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(new string('x',2*1024*1024+1))}})
+        {
+            using var client=new HttpClient(new Handler((_,_)=>Task.FromResult(response))); bool rejected=false;
+            try{ AiService.CompleteAsync(settings,new[]{new AiMessage("user","test")},CancellationToken.None,client).GetAwaiter().GetResult(); }
+            catch(Exception ex) when(ex is HttpRequestException or InvalidDataException){rejected=true;Require(!ex.Message.Contains(settings.ApiKey),"Server body leaked key");}
+            Require(rejected,"Invalid/error/oversized response accepted");
+        }
+        results.Add("PASS: authentication errors, malformed JSON and responses over 2 MiB reject with bounded messages without echoing server secrets");
+        using(var cancellation=new CancellationTokenSource(50))
+        using(var client=new HttpClient(new Handler(async(_,c)=>{await Task.Delay(10000,c); return new(HttpStatusCode.OK);})))
+        { bool canceled=false;try{AiService.CompleteAsync(settings,new[]{new AiMessage("user","test")},cancellation.Token,client).GetAwaiter().GetResult();}catch(OperationCanceledException){canceled=true;}Require(canceled,"Cancellation ignored"); }
+        results.Add("PASS: AI request cancellation interrupts pending transport");
+        var workspace=new DocumentWorkspace(false);var a=workspace.NewDocument(); var b=workspace.NewDocument(); a.Editor.ApplyTemplate();b.Editor.ApplyTemplate();
+        a.Editor.Selection.Text="原有正文秘密";a.Editor.SelectAll(); var before=Capture(a); var selection=a.Editor.Selection.Text;
+        Require(a.DocumentItems.Children.Count==2 && b.DocumentItems.Children.Count==2 && a.AiPanel.Visibility==Visibility.Visible,"Sidebar does not list live documents or default AI panel missing");
+        a.ShowPageTools(); Require(a.PagePanel.Visibility==Visibility.Visible && a.AiPanel.Visibility==Visibility.Collapsed && Capture(a)==before,"Assistant tools changed content");
+        a.AiTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Require(a.Editor.Selection.Text==selection && a.AiIncludeSelection.IsChecked!=true,"Assistant tabs lost selection or opt-in context enabled by default");
+        results.Add("PASS: actual sidebar lists independent documents, AI/page tabs preserve editor selection and document context is opt-in");
+        a.InsertAssistantText("AI生成中文\n第二段");var inserted=Capture(a);
+        var insertedText=DocumentBridge.Text(a.Editor.Document.ContentStart,a.Editor.Document.ContentEnd);
+        Require(insertedText.Contains("原有正文秘密") && insertedText.Contains("AI生成中文") && a.WorkspaceDirty && Capture(b)!=inserted,"Insertion replaced selected content or leaked to other document");
+        a.Editor.Undo();Require(Capture(a)==before,"AI insertion not a single undo");a.Editor.Redo();Require(Capture(a)==inserted,"AI redo differs");
+        results.Add("PASS: Chinese multi-paragraph AI insertion preserves selection text, is one undo/redo unit and stays within its document");
+        var current=Path.Combine(root,"current.docx");a.SaveDocument(current);a.InsertAssistantText("新增");var dirty=Capture(a);var originalBytes=File.ReadAllBytes(current);var title=a.Title;
+        a.ExportDocument(Path.Combine(root,"ai-export.docx"),"docx");
+        Require(Capture(a)==dirty && a.WorkspaceDirty && a.Title==title && File.ReadAllBytes(current).SequenceEqual(originalBytes) && JsonSerializer.Serialize(DocxStore.Load(Path.Combine(root,"ai-export.docx")))==dirty,"DOCX export changed save state/source or lost content");
+        results.Add("PASS: DOCX export matches live rich model without changing source bytes, current identity, dirty state or editor content");
+        bool blocked=false;try{a.ExportDocument(current,"docx");}catch(IOException){blocked=true;}Require(blocked,"Export overwrote current source");
+        var other=Path.Combine(root,"other.docx");b.SaveDocument(other);blocked=false;try{a.ExportDocument(other,"docx");}catch(IOException){blocked=true;}Require(blocked,"Export overwrote another open document");
+        results.Add("PASS: export refuses current source and destinations belonging to another open document");
+        var demo=DocxStore.Load(Path.GetFullPath(Path.Combine(root,"../../ui/refresh-2026-10/界面体验.docx")));
+        var demoWindow=new MainWindow();demoWindow.Editor.ApplyTemplate();demoWindow.Editor.Document=DocumentBridge.ToFlow(demo);var richBefore=Capture(demoWindow);
+        Require(demoWindow.ExportDocument(Path.Combine(root,"rich-a4.pdf"),"pdf")==1 && Capture(demoWindow)==richBefore,"Rich A4 PDF wrong page count or changed editor");
+        var a3=demo with {Page=demo.Page with {WidthTwips=23811,HeightTwips=16838}};
+        Require(PdfExporter.Save(Path.Combine(root,"rich-a3-landscape.pdf"),a3)==1,"Landscape PDF count differs");
+        var objects=DocxStore.Load(Path.GetFullPath(Path.Combine(root,"../pages/page-seed.docx")));
+        Require(PdfExporter.Save(Path.Combine(root,"objects.pdf"),objects)==1,"Picture/table/equation PDF export differs");
+        var paragraphs=Enumerable.Range(1,130).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"第{i}段 多页中文导出：保留每一行内容。",i%5==0,FontSizePoints:14)},SpaceAfter:10)).Cast<DocumentBlock>().ToArray();
+        Require(PdfExporter.Save(Path.Combine(root,"multipage.pdf"),TextDocument.FromBlocks(paragraphs))>2,"Long PDF was not paginated");
+        results.Add("PASS: real WPF pagination exports rich A4 and A3 landscape plus multi-page Chinese PDF without mutating the editor");
+        var locked=Path.Combine(root,"locked.pdf");File.WriteAllText(locked,"original");using(var held=new FileStream(locked,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+        {blocked=false;try{PdfExporter.Save(locked,demo);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){blocked=true;}Require(blocked,"Locked PDF export unexpectedly succeeded");}
+        Require(File.ReadAllText(locked)=="original" && Directory.GetFiles(root,"*.tmp").Length==0,"Failed PDF export lost file or left temp");
+        results.Add("PASS: failed PDF destination replacement preserves prior bytes and cleans temporary output");
+        return results;
+    }
+}

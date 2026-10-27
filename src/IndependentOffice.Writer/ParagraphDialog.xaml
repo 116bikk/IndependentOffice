@@ -1,0 +1,26 @@
+<Window x:Class="IndependentOffice.Writer.ParagraphDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="段落设置" Width="460" Height="530" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+ Background="#F7F9FD" FontFamily="Microsoft YaHei" FontSize="13">
+ <Grid Margin="24">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel><TextBlock Text="段落排版" FontSize="22" FontWeight="SemiBold" Foreground="#223653"/>
+   <TextBlock x:Name="Scope" Margin="0,8,0,18" Foreground="#65738A" TextWrapping="Wrap"/></StackPanel>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="125"/></Grid.ColumnDefinitions>
+   <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+   <TextBlock Text="段前间距（磅）" VerticalAlignment="Center"/><TextBox x:Name="Before" Grid.Column="1" AutomationProperties.Name="段前间距" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Row="1" Text="段后间距（磅）" VerticalAlignment="Center"/><TextBox x:Name="After" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="段后间距" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Row="2" Text="左缩进（磅）" VerticalAlignment="Center"/><TextBox x:Name="LeftValue" Grid.Row="2" Grid.Column="1" AutomationProperties.Name="左缩进" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Row="3" Text="右缩进（磅）" VerticalAlignment="Center"/><TextBox x:Name="Right" Grid.Row="3" Grid.Column="1" AutomationProperties.Name="右缩进" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Row="4" Text="首行缩进（负数为悬挂，磅）" VerticalAlignment="Center"/><TextBox x:Name="First" Grid.Row="4" Grid.Column="1" AutomationProperties.Name="首行缩进" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Row="5" Text="固定行距（磅，0 为自动）" VerticalAlignment="Center"/><TextBox x:Name="Line" Grid.Row="5" Grid.Column="1" AutomationProperties.Name="固定行距" Padding="8,5" Margin="0,4" VerticalContentAlignment="Center"/>
+  </Grid>
+  <TextBlock x:Name="Error" Grid.Row="2" Foreground="#AF3434" TextWrapping="Wrap" Margin="0,12,0,8" MinHeight="36"/>
+  <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Content="取消" IsCancel="True" Padding="18,7" Margin="0,0,10,0"/>
+   <Button x:Name="ApplyButton" Content="应用" IsDefault="True" Click="ApplyClick" Padding="18,7" Background="#3456DA" Foreground="White"/>
+  </StackPanel>
+ </Grid>
+</Window>
+

@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Documents;
+namespace IndependentOffice.Writer;
+public static class DocumentBridge
+{
+    // TextRange.Text includes generated list markers. Walk text positions so
+    // counters and query seeding use document text only.
+    internal static string Text(TextPointer start, TextPointer end)
+    {
+        var text = new System.Text.StringBuilder();
+        var cursor = start;
+        while (cursor != null && cursor.CompareTo(end) < 0)
+        {
+            if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+            {
+                var run = cursor.GetTextInRun(LogicalDirection.Forward);
+                var length = Math.Min(run.Length, cursor.GetOffsetToPosition(end));
+                text.Append(run, 0, length); cursor = cursor.GetPositionAtOffset(length);
+            }
+            else
+            {
+                if (cursor.GetAdjacentElement(LogicalDirection.Forward) is LineBreak) text.Append('\n');
+                if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementEnd && cursor.Parent is Paragraph) text.Append('\n');
+                cursor = cursor.GetNextContextPosition(LogicalDirection.Forward);
+            }
+        }
+        return text.ToString();
+    }
+    public static IEnumerable<Paragraph> Paragraphs(FlowDocument flow) => WalkParagraphs(flow.Blocks);
+    private static IEnumerable<Paragraph> WalkParagraphs(IEnumerable<Block> blocks) => blocks.SelectMany(block => block switch {
+        Paragraph p => new[] { p },
+        System.Windows.Documents.List list => list.ListItems.SelectMany(item => WalkParagraphs(item.Blocks)),
+        Table table => table.RowGroups.SelectMany(g => g.Rows.SelectMany(r => r.Cells.SelectMany(c => WalkParagraphs(c.Blocks)))),
+        _ => Enumerable.Empty<Paragraph>() });
+    public static FlowDocument Empty() => new(new Paragraph { Margin = new Thickness(0) }) { FontFamily = new("Microsoft YaHei"), FontSize = 18 };
+    private static double Points(double dip) => double.IsNaN(dip) ? 0 : Math.Round(dip * 0.75 * 20) / 20;
+    public static TextDocument FromFlow(FlowDocument flow) => FromBlocks(flow.Blocks) with { Page = DocumentPage.Get(flow) };
+    internal static TextDocument FromBlocks(IEnumerable<Block> blocks)
+    {
+        var paragraphs = new List<DocumentBlock>();
+        int group = 0;
+        var entries = new List<(Paragraph? Paragraph, DocumentTable? Table, ListKind Kind, int Id, int Start)>();
+        foreach (var block in blocks)
+        {
+            if (block is Paragraph plain) entries.Add((plain, null, ListKind.None, 0, 1));
+            else if (block is System.Windows.Documents.List list)
+            {
+                var kind = list.MarkerStyle == TextMarkerStyle.Disc ? ListKind.Bullet :
+                    list.MarkerStyle == TextMarkerStyle.Decimal ? ListKind.Decimal : throw new NotSupportedException("当前仅支持一级圆点和十进制编号列表。");
+                group++;
+                foreach (var item in list.ListItems)
+                {
+                    if (item.Blocks.Count != 1 || item.Blocks.FirstBlock is not Paragraph paragraph)
+                        throw new NotSupportedException("当前仅支持一级列表，每项一个段落。");
+                    entries.Add((paragraph, null, kind, group, kind == ListKind.Bullet ? 1 : list.StartIndex));
+                }
+            }
+            else if (block is Table table) entries.Add((null, TableBridge.FromFlow(table), ListKind.None, 0, 1));
+            else throw new NotSupportedException("当前只支持普通段落、一级列表和基础表格。");
+        }
+        foreach (var (paragraph, table, kind, id, start) in entries)
+        {
+            if (table != null) { paragraphs.Add(table); continue; }
+            var p = paragraph!;
+            var parts = new List<TextSegment>();
+            void Add(string text, Inline inline)
+            {
+                if (text.Length == 0) return;
+                var segment = new TextSegment(text, inline.FontWeight.ToOpenTypeWeight() >= 700,
+                    inline.FontStyle == FontStyles.Italic || inline.FontStyle == FontStyles.Oblique,
+                    HasUnderline(inline), inline.FontFamily.Source,
+                    Math.Round(inline.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2);
+                if (parts.Count > 0 && parts[^1] with { Text = text } == segment)
+                    parts[^1] = parts[^1] with { Text = parts[^1].Text + text };
+                else parts.Add(segment);
+            }
+            void Visit(Inline inline)
+            {
+                switch (inline)
+                {
+                    case Run run: Add(run.Text, run); break;
+                    case LineBreak br: Add("\n", br); break;
+                    case Span span: foreach (var child in span.Inlines) Visit(child); break;
+                    case InlineUIContainer equation when EquationCodec.IsEquation(equation): parts.Add(new TextSegment("", false, Equation: EquationCodec.FromInline(equation))); break;
+                    case InlineUIContainer image: parts.Add(new TextSegment("", false, Picture: PictureCodec.FromInline(image))); break;
+                    default: throw new NotSupportedException("当前不支持嵌入对象。");
+                }
+            }
+            foreach (var inline in p.Inlines) Visit(inline);
+            paragraphs.Add(new TextParagraph(p.TextAlignment switch {
+                TextAlignment.Center => ParagraphAlignment.Center,
+                TextAlignment.Right => ParagraphAlignment.Right,
+                TextAlignment.Justify => ParagraphAlignment.Justify,
+                _ => ParagraphAlignment.Left }, parts, Points(p.Margin.Top), Points(p.Margin.Bottom),
+                Points(p.Margin.Left), Points(p.Margin.Right), Points(p.TextIndent), Points(p.LineHeight), kind, id, start));
+        }
+        return TextDocument.FromBlocks(paragraphs);
+    }
+    public static FlowDocument ToFlow(TextDocument document)
+    {
+        PageLayout.Validate(document.Page);
+        var flow = Empty(); flow.Blocks.Clear();
+        System.Windows.Documents.List? currentList = null;
+        int currentId = 0;
+        foreach (var block in document.Blocks)
+        {
+            if (block is DocumentTable table) { flow.Blocks.Add(TableBridge.ToFlow(table)); currentList = null; currentId = 0; continue; }
+            var para = (TextParagraph)block;
+            var p = new Paragraph { Margin = new Thickness(para.LeftIndent * 4 / 3, para.SpaceBefore * 4 / 3,
+                    para.RightIndent * 4 / 3, para.SpaceAfter * 4 / 3), TextIndent = para.FirstLineIndent * 4 / 3,
+                LineHeight = para.ExactLineHeight == 0 ? double.NaN : para.ExactLineHeight * 4 / 3,
+                LineStackingStrategy = para.ExactLineHeight == 0 ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight,
+                TextAlignment = para.Alignment switch {
+                ParagraphAlignment.Center => TextAlignment.Center,
+                ParagraphAlignment.Right => TextAlignment.Right,
+                ParagraphAlignment.Justify => TextAlignment.Justify,
+                _ => TextAlignment.Left } };
+            foreach (var segment in para.Segments)
+            {
+                if (segment.Equation != null) { p.Inlines.Add(EquationCodec.ToInline(segment.Equation)); continue; }
+                if (segment.Picture != null) { p.Inlines.Add(PictureCodec.ToInline(segment.Picture)); continue; }
+                var lines = segment.Text.Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (i > 0) { var br = new LineBreak(); ApplyStyle(br, segment); p.Inlines.Add(br); }
+                    if (lines[i].Length > 0) { var run = new Run(lines[i]); ApplyStyle(run, segment); p.Inlines.Add(run); }
+                }
+            }
+            if (para.ListKind == ListKind.None) { flow.Blocks.Add(p); currentList = null; currentId = 0; }
+            else
+            {
+                if (currentList == null || currentId != para.ListId)
+                {
+                    currentList = new System.Windows.Documents.List { MarkerStyle = para.ListKind == ListKind.Bullet ? TextMarkerStyle.Disc : TextMarkerStyle.Decimal,
+                        StartIndex = para.ListStart, Margin = new Thickness(0), Padding = new Thickness(24,0,0,0), MarkerOffset = 8 };
+                    currentId = para.ListId; flow.Blocks.Add(currentList);
+                }
+                currentList.ListItems.Add(new ListItem(p) { Margin = new Thickness(0), Padding = new Thickness(0) });
+            }
+        }
+        if (!flow.Blocks.Any()) flow.Blocks.Add(new Paragraph());
+        DocumentPage.Set(flow, document.Page);
+        return flow;
+    }
+    private static bool HasUnderline(Inline inline)
+    {
+        for (DependencyObject? current = inline; current is Inline ancestor; current = ancestor.Parent)
+            if (ancestor.TextDecorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true) return true;
+        return false;
+    }
+    private static void ApplyStyle(Inline inline, TextSegment segment)
+    {
+        inline.FontWeight = segment.Bold ? FontWeights.Bold : FontWeights.Normal;
+        inline.FontStyle = segment.Italic ? FontStyles.Italic : FontStyles.Normal;
+        inline.TextDecorations = segment.Underline ? TextDecorations.Underline : new TextDecorationCollection();
+        inline.FontFamily = new System.Windows.Media.FontFamily(segment.FontFamily);
+        inline.FontSize = segment.FontSizePoints * 4 / 3;
+    }
+}

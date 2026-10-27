@@ -1,0 +1,123 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Color x:Key="Color1F40A9">#1F40A9</Color>
+ <SolidColorBrush x:Key="Brush1F40A9" Color="#1F40A9"/>
+ <Color x:Key="Color202D43">#202D43</Color>
+ <SolidColorBrush x:Key="Brush202D43" Color="#202D43"/>
+ <Color x:Key="Color244BC7">#244BC7</Color>
+ <SolidColorBrush x:Key="Brush244BC7" Color="#244BC7"/>
+ <Color x:Key="Color2D486B">#2D486B</Color>
+ <SolidColorBrush x:Key="Brush2D486B" Color="#2D486B"/>
+ <Color x:Key="Color347EEB">#347EEB</Color>
+ <SolidColorBrush x:Key="Brush347EEB" Color="#347EEB"/>
+ <Color x:Key="Color374557">#374557</Color>
+ <SolidColorBrush x:Key="Brush374557" Color="#374557"/>
+ <Color x:Key="Color43A788">#43A788</Color>
+ <SolidColorBrush x:Key="Brush43A788" Color="#43A788"/>
+ <Color x:Key="Color45536A">#45536A</Color>
+ <SolidColorBrush x:Key="Brush45536A" Color="#45536A"/>
+ <Color x:Key="Color536178">#536178</Color>
+ <SolidColorBrush x:Key="Brush536178" Color="#536178"/>
+ <Color x:Key="Color566176">#566176</Color>
+ <SolidColorBrush x:Key="Brush566176" Color="#566176"/>
+ <Color x:Key="Color5C6B81">#5C6B81</Color>
+ <SolidColorBrush x:Key="Brush5C6B81" Color="#5C6B81"/>
+ <Color x:Key="Color6377A5">#6377A5</Color>
+ <SolidColorBrush x:Key="Brush6377A5" Color="#6377A5"/>
+ <Color x:Key="Color647B9D">#647B9D</Color>
+ <SolidColorBrush x:Key="Brush647B9D" Color="#647B9D"/>
+ <Color x:Key="Color657A80">#657A80</Color>
+ <SolidColorBrush x:Key="Brush657A80" Color="#657A80"/>
+ <Color x:Key="Color65FAFBFD">#65FAFBFD</Color>
+ <SolidColorBrush x:Key="Brush65FAFBFD" Color="#65FAFBFD"/>
+ <Color x:Key="Color697B98">#697B98</Color>
+ <SolidColorBrush x:Key="Brush697B98" Color="#697B98"/>
+ <Color x:Key="Color6C7D99">#6C7D99</Color>
+ <SolidColorBrush x:Key="Brush6C7D99" Color="#6C7D99"/>
+ <Color x:Key="Color7B879A">#7B879A</Color>
+ <SolidColorBrush x:Key="Brush7B879A" Color="#7B879A"/>
+ <Color x:Key="Color7B889D">#7B889D</Color>
+ <SolidColorBrush x:Key="Brush7B889D" Color="#7B889D"/>
+ <Color x:Key="Color8290A5">#8290A5</Color>
+ <SolidColorBrush x:Key="Brush8290A5" Color="#8290A5"/>
+ <Color x:Key="Color83AFF1">#83AFF1</Color>
+ <SolidColorBrush x:Key="Brush83AFF1" Color="#83AFF1"/>
+ <Color x:Key="Color8F9AAE">#8F9AAE</Color>
+ <SolidColorBrush x:Key="Brush8F9AAE" Color="#8F9AAE"/>
+ <Color x:Key="Color98A3B6">#98A3B6</Color>
+ <SolidColorBrush x:Key="Brush98A3B6" Color="#98A3B6"/>
+ <Color x:Key="ColorA65A41">#A65A41</Color>
+ <SolidColorBrush x:Key="BrushA65A41" Color="#A65A41"/>
+ <Color x:Key="ColorB8FCFDFE">#B8FCFDFE</Color>
+ <SolidColorBrush x:Key="BrushB8FCFDFE" Color="#B8FCFDFE"/>
+ <Color x:Key="ColorBA3546">#BA3546</Color>
+ <SolidColorBrush x:Key="BrushBA3546" Color="#BA3546"/>
+ <Color x:Key="ColorBFFAFBFD">#BFFAFBFD</Color>
+ <SolidColorBrush x:Key="BrushBFFAFBFD" Color="#BFFAFBFD"/>
+ <Color x:Key="ColorC3CAD6">#C3CAD6</Color>
+ <SolidColorBrush x:Key="BrushC3CAD6" Color="#C3CAD6"/>
+ <Color x:Key="ColorC9FAFCFF">#C9FAFCFF</Color>
+ <SolidColorBrush x:Key="BrushC9FAFCFF" Color="#C9FAFCFF"/>
+ <Color x:Key="ColorCBE4ECF9">#CBE4ECF9</Color>
+ <SolidColorBrush x:Key="BrushCBE4ECF9" Color="#CBE4ECF9"/>
+ <Color x:Key="ColorCCD9FC">#CCD9FC</Color>
+ <SolidColorBrush x:Key="BrushCCD9FC" Color="#CCD9FC"/>
+ <Color x:Key="ColorD8DFE8">#D8DFE8</Color>
+ <SolidColorBrush x:Key="BrushD8DFE8" Color="#D8DFE8"/>
+ <Color x:Key="ColorDBE2EC">#DBE2EC</Color>
+ <SolidColorBrush x:Key="BrushDBE2EC" Color="#DBE2EC"/>
+ <Color x:Key="ColorDBE3EF">#DBE3EF</Color>
+ <SolidColorBrush x:Key="BrushDBE3EF" Color="#DBE3EF"/>
+ <Color x:Key="ColorDCE2EB">#DCE2EB</Color>
+ <SolidColorBrush x:Key="BrushDCE2EB" Color="#DCE2EB"/>
+ <Color x:Key="ColorDCE3ED">#DCE3ED</Color>
+ <SolidColorBrush x:Key="BrushDCE3ED" Color="#DCE3ED"/>
+ <Color x:Key="ColorDDE4ED">#DDE4ED</Color>
+ <SolidColorBrush x:Key="BrushDDE4ED" Color="#DDE4ED"/>
+ <Color x:Key="ColorDDE4EE">#DDE4EE</Color>
+ <SolidColorBrush x:Key="BrushDDE4EE" Color="#DDE4EE"/>
+ <Color x:Key="ColorDDE6F5">#DDE6F5</Color>
+ <SolidColorBrush x:Key="BrushDDE6F5" Color="#DDE6F5"/>
+ <Color x:Key="ColorDDEAFF">#DDEAFF</Color>
+ <SolidColorBrush x:Key="BrushDDEAFF" Color="#DDEAFF"/>
+ <Color x:Key="ColorDDEBFF">#DDEBFF</Color>
+ <SolidColorBrush x:Key="BrushDDEBFF" Color="#DDEBFF"/>
+ <Color x:Key="ColorDFE5ED">#DFE5ED</Color>
+ <SolidColorBrush x:Key="BrushDFE5ED" Color="#DFE5ED"/>
+ <Color x:Key="ColorDFE5EF">#DFE5EF</Color>
+ <SolidColorBrush x:Key="BrushDFE5EF" Color="#DFE5EF"/>
+ <Color x:Key="ColorDFE6F4">#DFE6F4</Color>
+ <SolidColorBrush x:Key="BrushDFE6F4" Color="#DFE6F4"/>
+ <Color x:Key="ColorE3E8EF">#E3E8EF</Color>
+ <SolidColorBrush x:Key="BrushE3E8EF" Color="#E3E8EF"/>
+ <Color x:Key="ColorE8F1FF">#E8F1FF</Color>
+ <SolidColorBrush x:Key="BrushE8F1FF" Color="#E8F1FF"/>
+ <Color x:Key="ColorE8FAFCFF">#E8FAFCFF</Color>
+ <SolidColorBrush x:Key="BrushE8FAFCFF" Color="#E8FAFCFF"/>
+ <Color x:Key="ColorEAF0F7">#EAF0F7</Color>
+ <SolidColorBrush x:Key="BrushEAF0F7" Color="#EAF0F7"/>
+ <Color x:Key="ColorECF0F7">#ECF0F7</Color>
+ <SolidColorBrush x:Key="BrushECF0F7" Color="#ECF0F7"/>
+ <Color x:Key="ColorEEFFFFFF">#EEFFFFFF</Color>
+ <SolidColorBrush x:Key="BrushEEFFFFFF" Color="#EEFFFFFF"/>
+ <Color x:Key="ColorEFF3FA">#EFF3FA</Color>
+ <SolidColorBrush x:Key="BrushEFF3FA" Color="#EFF3FA"/>
+ <Color x:Key="ColorF4F6F8">#F4F6F8</Color>
+ <SolidColorBrush x:Key="BrushF4F6F8" Color="#F4F6F8"/>
+ <Color x:Key="ColorF5F7F9">#F5F7F9</Color>
+ <SolidColorBrush x:Key="BrushF5F7F9" Color="#F5F7F9"/>
+ <Color x:Key="ColorF5F7FA">#F5F7FA</Color>
+ <SolidColorBrush x:Key="BrushF5F7FA" Color="#F5F7FA"/>
+ <Color x:Key="ColorF8FAFD">#F8FAFD</Color>
+ <SolidColorBrush x:Key="BrushF8FAFD" Color="#F8FAFD"/>
+ <Color x:Key="ColorF8FAFF">#F8FAFF</Color>
+ <SolidColorBrush x:Key="BrushF8FAFF" Color="#F8FAFF"/>
+ <Color x:Key="ColorFAFBFD">#FAFBFD</Color>
+ <SolidColorBrush x:Key="BrushFAFBFD" Color="#FAFBFD"/>
+ <Color x:Key="ColorFDE6E8">#FDE6E8</Color>
+ <SolidColorBrush x:Key="BrushFDE6E8" Color="#FDE6E8"/>
+ <Color x:Key="ColorFDFFFFFF">#FDFFFFFF</Color>
+ <SolidColorBrush x:Key="BrushFDFFFFFF" Color="#FDFFFFFF"/>
+ <SolidColorBrush x:Key="Muted" Color="#7B879A"/>
+ <SolidColorBrush x:Key="PrimaryFill" Color="#347EEB"/>
+ <SolidColorBrush x:Key="ThemeThumb" Color="#FFFFFF"/>
+</ResourceDictionary>

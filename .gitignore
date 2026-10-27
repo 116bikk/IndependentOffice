@@ -1,0 +1,32 @@
+**/bin/
+**/obj/
+.vs/
+artifacts/
+
+# Generated research, screenshots, documents, machine inventory and test state.
+/evidence/
+**/*.session
+**/*.session.restored-*
+**/*.chat
+**/*.lock
+**/*.tmp
+*.user
+*.suo
+
+# Local credentials and configuration, including encrypted per-user copies.
+.env
+.env.*
+!.env.example
+**/ai-settings.json
+**/chat-history/
+**/recovery/
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Local editor/tool metadata.
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
