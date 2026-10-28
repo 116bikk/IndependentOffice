@@ -136,6 +136,7 @@ try {
     Invoke-WriterChecks providers evidence/writer/providers
     Invoke-WriterChecks recovery-write evidence/writer/recovery
     Invoke-WriterChecks recovery-verify evidence/writer/recovery
+    Invoke-WriterChecks print-preview evidence/writer/print-preview
     Invoke-WriterChecks chat-write evidence/writer/chat
     Invoke-WriterChecks chat-verify evidence/writer/chat
     # Generate lifecycle fixtures in a fresh directory. Rewriting this directory's

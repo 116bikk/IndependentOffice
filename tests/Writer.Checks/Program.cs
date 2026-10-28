@@ -39,7 +39,11 @@ static class Checks
             new(IndependentOffice.Writer.ParagraphAlignment.Left, new()) });
         var path = Path.Combine(root, "independent-roundtrip.docx");
         var results = new List<string>();
-        if (mode == "recovery-crash-host")
+        if (mode == "print-preview")
+        {
+            results.AddRange(PrintChecks.Run());
+        }
+        else if (mode == "recovery-crash-host")
         {
             RecoveryChecks.CrashHost(root);
         }

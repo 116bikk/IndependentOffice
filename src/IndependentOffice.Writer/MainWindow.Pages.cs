@@ -39,6 +39,13 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         var more=new MenuItem {Header="更多排版与对象工具…"};
         more.Click+=(_,_)=>ShowPageTools();menu.Items.Add(more);
+        var preview=new MenuItem {Header="分页预览与打印…",InputGestureText="Ctrl+P"};
+        preview.Click+=(_,_)=>OpenPrintPreview(); menu.Items.Add(preview);
+    }
+    private void OpenPrintPreview()
+    {
+        try {new PrintPreviewWindow(this,DocumentBridge.FromFlow(Editor.Document)).ShowDialog();}
+        catch(Exception) {MessageBox.Show(this,"分页预览未能打开，请检查文档内容与纸张设置。","分页预览");}
     }
     private void PaperToolbarClick(object sender,RoutedEventArgs e)
     {

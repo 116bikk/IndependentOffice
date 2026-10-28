@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewClick(this, new())));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenClick(this, new())));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => Save()));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Print, (_, _) => OpenPrintPreview()));
         Editor.Focus();
     }
     private void EditorChanged(object sender, TextChangedEventArgs e)
