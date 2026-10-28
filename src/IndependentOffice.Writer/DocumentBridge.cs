@@ -95,7 +95,7 @@ public static class DocumentBridge
                 TextAlignment.Right => ParagraphAlignment.Right,
                 TextAlignment.Justify => ParagraphAlignment.Justify,
                 _ => ParagraphAlignment.Left }, parts, Points(p.Margin.Top), Points(p.Margin.Bottom),
-                Points(p.Margin.Left), Points(p.Margin.Right), Points(p.TextIndent), Points(p.LineHeight), kind, id, start));
+                Points(p.Margin.Left), Points(p.Margin.Right), Points(p.TextIndent), Points(p.LineHeight), kind, id, start,p.BreakPageBefore));
         }
         return TextDocument.FromBlocks(paragraphs);
     }
@@ -109,7 +109,7 @@ public static class DocumentBridge
         {
             if (block is DocumentTable table) { flow.Blocks.Add(TableBridge.ToFlow(table)); currentList = null; currentId = 0; continue; }
             var para = (TextParagraph)block;
-            var p = new Paragraph { Margin = new Thickness(para.LeftIndent * 4 / 3, para.SpaceBefore * 4 / 3,
+            var p = new Paragraph { BreakPageBefore=para.PageBreakBefore, Margin = new Thickness(para.LeftIndent * 4 / 3, para.SpaceBefore * 4 / 3,
                     para.RightIndent * 4 / 3, para.SpaceAfter * 4 / 3), TextIndent = para.FirstLineIndent * 4 / 3,
                 LineHeight = para.ExactLineHeight == 0 ? double.NaN : para.ExactLineHeight * 4 / 3,
                 LineStackingStrategy = para.ExactLineHeight == 0 ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight,

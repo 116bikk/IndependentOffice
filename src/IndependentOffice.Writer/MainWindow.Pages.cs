@@ -38,6 +38,17 @@ public partial class MainWindow
         }
         menu.Items.Add(new Separator());
         var more=new MenuItem {Header="更多排版与对象工具…"};
+        var paragraph=Editor.CaretPosition.Paragraph;
+        var breakBefore=new MenuItem {Header="当前段落从新页开始",IsCheckable=true,IsChecked=paragraph?.BreakPageBefore==true,
+            IsEnabled=paragraph?.Parent is System.Windows.Documents.FlowDocument,ToolTip="适用于正文普通段落，可在分页预览与导出中查看"};
+        breakBefore.Click+=(_,_)=> {
+            if(paragraph==null)return;
+            Editor.BeginChange();
+            try {paragraph.BreakPageBefore=breakBefore.IsChecked;} finally {Editor.EndChange();}
+            RefreshDirtyState(); UpdateTitle();
+            PaperStatus.Text="已更新段前分页 · 可在分页预览中查看";
+        };
+        menu.Items.Add(breakBefore);
         more.Click+=(_,_)=>ShowPageTools();menu.Items.Add(more);
         var preview=new MenuItem {Header="分页预览与打印…",InputGestureText="Ctrl+P"};
         preview.Click+=(_,_)=>OpenPrintPreview(); menu.Items.Add(preview);

@@ -66,6 +66,7 @@ public static partial class DocxStore
             LineRule = para.ExactLineHeight == 0 ? W.LineSpacingRuleValues.Auto : W.LineSpacingRuleValues.Exact });
         if (para.ListKind != ListKind.None) p.ParagraphProperties.PrependChild(new W.NumberingProperties(
             new W.NumberingLevelReference { Val = 0 }, new W.NumberingId { Val = para.ListId }));
+        if(para.PageBreakBefore) p.ParagraphProperties.PrependChild(new W.PageBreakBefore());
         foreach (var segment in para.Segments)
         {
             if (segment.Equation != null)
@@ -177,7 +178,7 @@ public static partial class DocxStore
         var paragraph = new TextParagraph(alignment, segments, ReadTwips(spacing?.Before?.Value), ReadTwips(spacing?.After?.Value),
             ReadTwips(indent?.Left?.Value) - (listInfo.Kind == ListKind.None ? 0 : 18), ReadTwips(indent?.Right?.Value),
             indent?.Hanging != null ? -ReadTwips(indent.Hanging.Value) : ReadTwips(indent?.FirstLine?.Value), lineHeight,
-            listInfo.Kind, listInfo.Id, listInfo.Start);
+            listInfo.Kind, listInfo.Id, listInfo.Start,p.ParagraphProperties?.PageBreakBefore is {} pageBreak && (pageBreak.Val==null || pageBreak.Val.Value));
         ParagraphLayout.Validate(paragraph);
         return paragraph;
     }

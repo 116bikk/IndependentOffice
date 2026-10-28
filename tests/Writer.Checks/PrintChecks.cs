@@ -14,6 +14,16 @@ internal static class PrintChecks
         DocxStore.Save(System.IO.Path.Combine(root,"print-long.docx"),model);
         owner.Foreground=System.Windows.Media.Brushes.White;
         var preview=new PrintPreviewWindow(owner,model);
+        var pageMap=new EditablePageLayout(model);
+        if(pageMap.Pages.Count<2)throw new Exception("Editable page map did not paginate");
+        foreach(var mapped in pageMap.Pages)
+            if(pageMap.FindPage(mapped.Start)!=mapped.Number || mapped.Start.CompareTo(mapped.End)>0)throw new Exception("Editable page boundaries not stable");
+        var collected=string.Concat(pageMap.Pages.Select(p=>DocumentBridge.Text(p.Start,p.End)));
+        if(collected!=DocumentBridge.Text(pageMap.Document.ContentStart,pageMap.Document.ContentEnd))throw new Exception("Page map lost or duplicated boundary text");
+        var larger=TextDocument.FromBlocks(model.Paragraphs.Select(p=>p with {Segments=p.Segments.Select(s=>s with {FontSizePoints=26}).ToList()}));
+        if(new EditablePageLayout(larger).Pages.Count<=pageMap.Pages.Count)throw new Exception("Page map ignored actual font size");
+        var compact=new EditablePageLayout(new TextDocument(new(){new(ParagraphAlignment.Left,new(){new("删除后只剩一段",false)})}));
+        if(compact.Pages.Count!=1)throw new Exception("Deleted content did not reflow to one page");
         if(preview.PreviewDocument.Foreground!=System.Windows.Media.Brushes.Black || preview.PreviewDocument.Background!=System.Windows.Media.Brushes.White)
             throw new Exception("Print preview inherited dark-mode document ink or lost white paper");
         var paginator=((IDocumentPaginatorSource)preview.PreviewDocument).DocumentPaginator;
@@ -48,7 +58,26 @@ internal static class PrintChecks
             if(!rejected)throw new Exception("Invalid page range accepted");
         }
         preview.Close(); owner.Close();
+        var split=new TextDocument(new(){new(ParagraphAlignment.Left,new(){new("第一页",false)}),new(ParagraphAlignment.Left,new(){new("第二页",true)},PageBreakBefore:true)});
+        var splitPath=System.IO.Path.Combine(root,"paragraph-page-break.docx"); DocxStore.Save(splitPath,split);
+        var restored=DocxStore.Load(splitPath);
+        if(!restored.Paragraphs[1].PageBreakBefore || !DocumentBridge.FromFlow(DocumentBridge.ToFlow(restored)).Paragraphs[1].PageBreakBefore)throw new Exception("Paragraph page break was lost");
+        using(var package=DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(splitPath,false))
+            if(new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(package).Any())throw new Exception("Page break DOCX schema invalid");
+        var splitFlow=DocumentBridge.ToFlow(restored); splitFlow.PageWidth=restored.Page.WidthDip; splitFlow.PageHeight=restored.Page.HeightDip;
+        var splitPages=((IDocumentPaginatorSource)splitFlow).DocumentPaginator; splitPages.ComputePageCount();
+        if(splitPages.PageCount!=2)throw new Exception("Paragraph break did not produce two real pages");
+        var edit=new MainWindow(); edit.Editor.ApplyTemplate(); edit.LoadDocument(splitPath);
+        var second=(Paragraph)edit.Editor.Document.Blocks.LastBlock;
+        edit.Editor.CaretPosition=second.ContentStart; edit.RefreshPaperMenu();
+        var toggle=edit.PaperToolbarButton.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>().Single(i=>i.Header as string=="当前段落从新页开始");
+        if(!toggle.IsChecked || !toggle.IsEnabled)throw new Exception("Page-break menu not synchronized");
+        toggle.IsChecked=false; toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        if(second.BreakPageBefore || !edit.WorkspaceDirty)throw new Exception("Page-break menu failed to change document");
+        if(!edit.Editor.Undo() || !second.BreakPageBefore || edit.WorkspaceDirty)throw new Exception("Page-break undo did not restore clean state");
+        edit.Close();
         return new(){"PASS: independent Chinese multi-page print preview honors document paper dimensions without changing editor content",
-            "PASS: print range, shrink-to-fit, printable margins and invalid-page guards preserve source pagination"};
+            "PASS: print range, shrink-to-fit, printable margins and invalid-page guards preserve source pagination",
+            "PASS: paragraph-before page break persists through DOCX, validates schema and yields two true pages"};
     }
 }

@@ -16,7 +16,7 @@ public abstract record DocumentBlock;
 public record TextParagraph(ParagraphAlignment Alignment, List<TextSegment> Segments,
     double SpaceBefore = 0, double SpaceAfter = 0, double LeftIndent = 0, double RightIndent = 0,
     double FirstLineIndent = 0, double ExactLineHeight = 0,
-    ListKind ListKind = ListKind.None, int ListId = 0, int ListStart = 1) : DocumentBlock;
+    ListKind ListKind = ListKind.None, int ListId = 0, int ListStart = 1, bool PageBreakBefore = false) : DocumentBlock;
 public record DocumentCell(List<TextParagraph> Paragraphs);
 public record DocumentRow(List<DocumentCell> Cells);
 public record DocumentTable(List<double> ColumnWidths, List<DocumentRow> Rows) : DocumentBlock;
