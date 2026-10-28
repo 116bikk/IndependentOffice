@@ -139,16 +139,22 @@ public sealed class PagedEditorPresenter : FrameworkElement
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if (editor == null) return;
-        // On the live sheet preserve native word selection and object handlers.
         var point = e.GetPosition(this);
         int index = Math.Clamp((int)(point.Y / (page.HeightDip + Gap)), 0, PageCount - 1);
-        if (index == CaretPage - 1) return;
         var position = PositionAt(point);
         if (position == null) return;
-        editor.Focus(); editor.CaretPosition = position;
-        anchor = position; CaptureMouse(); Reflow(); e.Handled = true;
+        // Let the live sheet retain native word selection and object handlers.
+        // Remember its anchor so a drag can transfer to another sheet later.
+        var opposite = editor.CaretPosition.CompareTo(editor.Selection.Start) == 0 ? editor.Selection.End : editor.Selection.Start;
+        bool extend = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (index == CaretPage - 1)
+        { anchor = e.ClickCount == 1 && e.OriginalSource is not Image && e.OriginalSource is not System.Windows.Controls.Primitives.Thumb ? extend ? opposite : position : null; return; }
+        editor.Focus();
+        if (extend) { anchor = opposite; editor.Selection.Select(opposite, position); }
+        else { anchor = position; editor.CaretPosition = position; }
+        CaptureMouse(); Reflow(); e.Handled = true;
     }
-    private TextPointer? PositionAt(Point point)
+    internal TextPointer? PositionAt(Point point)
     {
         if (editor == null || slices.Count == 0) return null;
         int index = Math.Clamp((int)(Math.Max(0, point.Y) / (page.HeightDip + Gap)), 0, slices.Count - 1);
@@ -156,11 +162,17 @@ public sealed class PagedEditorPresenter : FrameworkElement
             Math.Min(ContentHeight, slices[index].End - slices[index].Start) - .01) + slices[index].Start;
         return editor.GetPositionFromPoint(new Point(point.X, y), true);
     }
-    protected override void OnMouseMove(MouseEventArgs e)
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
     {
-        if (anchor != null && e.LeftButton == MouseButtonState.Pressed && PositionAt(e.GetPosition(this)) is { } end)
-        { editor!.Selection.Select(anchor, end); e.Handled = true; }
+        if (anchor == null || e.LeftButton != MouseButtonState.Pressed) return;
+        var point = e.GetPosition(this);
+        int index = Math.Clamp((int)(Math.Max(0, point.Y) / (page.HeightDip + Gap)), 0, PageCount - 1);
+        if (!IsMouseCaptured && index == CaretPage - 1) return;
+        if (PositionAt(point) is not { } end || !anchor.IsInSameDocument(end)) return;
+        CaptureMouse(); editor!.Selection.Select(anchor, end); Reflow(); e.Handled = true;
     }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
-    { if (anchor != null) { anchor = null; ReleaseMouseCapture(); e.Handled = true; } }
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    { anchor = null; if (IsMouseCaptured) { ReleaseMouseCapture(); e.Handled = true; } }
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    { if (ReferenceEquals(e.OriginalSource, this)) anchor = null; base.OnLostMouseCapture(e); }
 }

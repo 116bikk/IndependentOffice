@@ -2,9 +2,34 @@ using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Threading;
 using IndependentOffice.Writer;
+using DocumentPage = IndependentOffice.Writer.DocumentPage;
 
 internal static class PagedEditingChecks
 {
+    internal static void Host(string root)
+    {
+        var window=new MainWindow();
+        window.Editor.Document=DocumentBridge.ToFlow(new TextDocument(Enumerable.Range(1,60).Select(i=>
+            new TextParagraph(ParagraphAlignment.Left,new(){new($"跨页选区验证第{i:D2}段：中文原文保持。",false)},SpaceAfter:12)).ToList()));
+        window.ZoomControl.Value=.55;
+        window.SaveDocument(System.IO.Path.Combine(root,"selection-host.docx"));
+        window.Closed+=(_,_)=>Dispatcher.CurrentDispatcher.InvokeShutdown();
+        window.Show();Dispatcher.Run();
+    }
+    internal static List<string> VerifyDesktopSelection(string root)
+    {
+        var model=DocxStore.Load(System.IO.Path.Combine(root,"selection-host.docx"));
+        if(model.Paragraphs.Count!=60)throw new Exception("Desktop selection changed paragraph count");
+        for(int i=0;i<60;i++)
+        {
+            var paragraph=model.Paragraphs[i];
+            if(string.Concat(paragraph.Segments.Select(s=>s.Text))!=$"跨页选区验证第{i+1:D2}段：中文原文保持。")throw new Exception("Desktop selection changed original text");
+            var bold=string.Concat(paragraph.Segments.Where(s=>s.Bold).Select(s=>s.Text));
+            var expected=i is 24 or 25?$"跨页选区验证第{i+1:D2}段：中文原文保持。":i==26?"跨页选区验证第27段：":"";
+            if(bold!=expected)throw new Exception($"Desktop cross-sheet bold differs at paragraph {i+1}");
+        }
+        return new(){"PASS desktop forward/reverse cross-sheet selection preserves 60 paragraphs and exact saved bold boundaries"};
+    }
     private static void Pump(MainWindow window)
     {
         window.UpdateLayout();
@@ -32,6 +57,15 @@ internal static class PagedEditingChecks
         int count=window.PagePresenter.PageCount;
         if(count<2 || window.PagePresenter.Slices.Zip(window.PagePresenter.Slices.Skip(1)).Any(p=>Math.Abs(p.First.End-p.Second.Start)>.001))
             throw new Exception("Long document page slices lost source lines");
+        foreach(var paragraph in editor.Document.Blocks.OfType<Paragraph>())
+        {
+            var pointer=paragraph.ContentStart.GetInsertionPosition(LogicalDirection.Forward)!;
+            var rect=pointer.GetCharacterRect(LogicalDirection.Forward);
+            int sheet=window.PagePresenter.Slices.Select((s,i)=>(s,i)).Last(p=>rect.Top>=p.s.Start-.5).i;
+            var display=new Point(rect.X+.1,sheet*(DocumentPage.Get(editor.Document).HeightDip+24)+DocumentPage.Get(editor.Document).Padding.Top+rect.Top-window.PagePresenter.Slices[sheet].Start+rect.Height/2);
+            var hit=window.PagePresenter.PositionAt(display);
+            if(hit==null || hit.Paragraph!=paragraph)throw new Exception("Projected sheet hit returned another paragraph");
+        }
         var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(794,2300,96,96,System.Windows.Media.PixelFormats.Pbgra32);
         bitmap.Render(window.PagePresenter);
         byte[] pixel=new byte[4];
@@ -46,9 +80,13 @@ internal static class PagedEditingChecks
         DocxStore.Save(path,DocumentBridge.FromFlow(editor.Document));editor.Document=DocumentBridge.ToFlow(DocxStore.Load(path));Pump(window);
         if(window.PagePresenter.PageCount!=count || before!=System.Text.Json.JsonSerializer.Serialize(DocumentBridge.FromFlow(editor.Document)))
             throw new Exception("Reopen changed content or editing page count");
+        window.SearchPanel.Visibility=Visibility.Visible;window.SearchQuery.Text="第150段";Pump(window);
+        if(window.PagePresenter.CaretPage!=count || window.WorkspaceScroll.VerticalOffset<100)
+            throw new Exception("Find did not reveal the final sheet");
+        window.SearchQuery.Text="";window.SearchPanel.Visibility=Visibility.Collapsed;
         editor.Document=DocumentBridge.Empty();editor.Selection.Text=string.Concat(Enumerable.Repeat("中文长段落自动换行测试。",1000));Pump(window);
         if(window.PagePresenter.PageCount<2 || editor.Document.Blocks.Count!=1)throw new Exception("Single long paragraph did not paginate");
         editor.Document=DocumentBridge.Empty(); Pump(window); window.Close();
-        return new(){"PASS live editing Enter creates fixed sheets and moves caret to last sheet", "PASS delete reflows sheets; undo/redo restore pagination", "PASS long paragraphs wrap across sheets without inserting document breaks", "PASS DOCX reopen preserves content and editing page count"};
+        return new(){"PASS live editing Enter creates fixed sheets and moves caret to last sheet", "PASS delete reflows sheets; undo/redo restore pagination", "PASS long paragraphs wrap across sheets without inserting document breaks", "PASS DOCX reopen preserves content and editing page count", "PASS projected hit testing maps every paragraph across all sheets", "PASS find reveals match and scrolls to final editing sheet"};
     }
 }
