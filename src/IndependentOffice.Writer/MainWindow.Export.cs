@@ -19,7 +19,7 @@ public partial class MainWindow
         try
         {
             int pages=ExportDocument(dialog.FileName,kind);
-            AiStatus.Text=kind=="pdf" ? $"已导出 {pages} 页 PDF（外观版，文字不可搜索）。" : "DOCX 已导出，当前文档的保存状态未改变。";
+            AiStatus.Text=kind=="pdf" ? $"已导出 {pages} 页 PDF（含可搜索文字层）。" : "DOCX 已导出，当前文档的保存状态未改变。";
             SelectionInfo.Text=kind=="pdf" ? $"已导出 PDF · {pages} 页" : "已导出 DOCX";
         }
         catch(Exception ex) { MessageBox.Show(this,ex.Message,"导出未完成"); }
