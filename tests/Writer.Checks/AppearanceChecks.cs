@@ -32,7 +32,7 @@ internal static class AppearanceChecks
             window.ApplyAppearance(dark);
             Require(window.IsDarkTheme == dark && window.ThemeSlider.Value == (dark ? 1 : 0) && Capture(window) == content &&
                 window.Title == title && window.Editor.Selection.Text == selection, "Appearance changed document, selection or save state");
-            Require(window.Paper.Background is SolidColorBrush paper && paper.Color == Colors.White &&
+            Require(window.Paper.Background is SolidColorBrush paper && paper.Color == Colors.Transparent &&
                 window.Editor.Foreground is SolidColorBrush ink && ink.Color == Colors.Black, "Paper/ink changed with shell theme");
             Require(window.Foreground is SolidColorBrush text && text.Color == (dark ? Color.FromRgb(228,234,244) : Color.FromRgb(32,45,67)), "Theme text failed to update");
         }

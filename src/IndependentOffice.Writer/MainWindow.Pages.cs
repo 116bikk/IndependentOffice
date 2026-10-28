@@ -85,7 +85,7 @@ public partial class MainWindow
         { PaperStatus.Text = ex.Message; UpdatePagePresentation(); return false; }
         DocumentPage.Set(Editor.Document, page);
         RefreshDirtyState(); UpdateTitle(); UpdatePagePresentation(); RefreshResizeOverlay();
-        PaperStatus.Text = "已应用纸张设置 · 当前为连续画布";
+        PaperStatus.Text = "已应用纸张设置 · 自动分页";
         return true;
     }
     private void UpdatePagePresentation()
@@ -95,7 +95,7 @@ public partial class MainWindow
         try
         {
             var page = DocumentPage.Get(Editor.Document);
-            Paper.Width = page.WidthDip; Paper.MinHeight = page.HeightDip; Editor.MinHeight = page.HeightDip;
+            Paper.Width = page.WidthDip; Paper.MinHeight = page.HeightDip; Editor.MinHeight = 0; PagePresenter?.SetPage(page);
             Editor.Padding = page.Padding;
             EmptyHint.Margin = new Thickness(page.Padding.Left, page.Padding.Top + 2, page.Padding.Right, 0);
             bool landscape = page.WidthTwips > page.HeightTwips;

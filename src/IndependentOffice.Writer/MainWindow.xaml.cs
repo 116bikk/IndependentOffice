@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         InitializeAppearance();
         InitializeTypography();
         InitializePageControls();
+        PagePresenter.PagesChanged += () => PageCountStatus.Text = $"第 {PagePresenter.CaretPage} / {PagePresenter.PageCount} 页";
         InitializeAssistant();
         InitializeResize();
         Editor.PreviewMouseLeftButtonDown += FormulaMouseDown;

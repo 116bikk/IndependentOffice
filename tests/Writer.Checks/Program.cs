@@ -39,7 +39,8 @@ static class Checks
             new(IndependentOffice.Writer.ParagraphAlignment.Left, new()) });
         var path = Path.Combine(root, "independent-roundtrip.docx");
         var results = new List<string>();
-        if (mode == "print-preview")
+        if (mode == "paged-editing") { results.AddRange(PagedEditingChecks.Run(root)); }
+        else if (mode == "print-preview")
         {
             results.AddRange(PrintChecks.Run(root));
         }

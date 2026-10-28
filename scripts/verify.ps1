@@ -1,4 +1,4 @@
-param([string]$OutputDirectory)
+﻿param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'dotnet-env.ps1')
 function Invoke-WriterChecks([string]$Mode, [string]$EvidenceRoot) {
@@ -136,6 +136,8 @@ try {
     Invoke-WriterChecks providers evidence/writer/providers
     Invoke-WriterChecks recovery-write evidence/writer/recovery
     Invoke-WriterChecks recovery-verify evidence/writer/recovery
+    Invoke-WriterChecks paged-editing evidence/writer/paged-editing
+    if ($LASTEXITCODE -ne 0) { throw 'Paged editing checks failed' }
     Invoke-WriterChecks print-preview evidence/writer/print-preview
     Invoke-WriterChecks chat-write evidence/writer/chat
     Invoke-WriterChecks chat-verify evidence/writer/chat
