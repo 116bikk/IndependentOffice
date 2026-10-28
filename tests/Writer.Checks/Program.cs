@@ -1,4 +1,4 @@
-﻿// See https://aka.ms/new-console-template for more information
+// See https://aka.ms/new-console-template for more information
 using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -41,7 +41,7 @@ static class Checks
         var results = new List<string>();
         if (mode == "print-preview")
         {
-            results.AddRange(PrintChecks.Run());
+            results.AddRange(PrintChecks.Run(root));
         }
         else if (mode == "recovery-crash-host")
         {

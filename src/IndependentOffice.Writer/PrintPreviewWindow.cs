@@ -4,12 +4,14 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Printing;
+using System.Windows.Media;
 
 namespace IndependentOffice.Writer;
 
 internal sealed class PrintPreviewWindow : Window
 {
     internal FlowDocument PreviewDocument {get;}
+    private bool printing;
     internal PrintPreviewWindow(Window owner,TextDocument model)
     {
         Owner=owner; Title="分页预览与打印"; Width=1000; Height=800;
@@ -22,6 +24,8 @@ internal sealed class PrintPreviewWindow : Window
         PreviewDocument.PagePadding=model.Page.Padding;
         PreviewDocument.ColumnWidth=model.Page.WidthDip;
         PreviewDocument.ColumnGap=0;
+        PreviewDocument.Background=Brushes.White;
+        PreviewDocument.Foreground=Brushes.Black;
         var panel=new DockPanel(); Content=panel;
         var toolbar=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(12)};
         DockPanel.SetDock(toolbar,Dock.Top); panel.Children.Add(toolbar);
@@ -34,6 +38,8 @@ internal sealed class PrintPreviewWindow : Window
     }
     private void Print()
     {
+        if(printing)return;
+        printing=true;
         try {
             var paginator=((IDocumentPaginatorSource)PreviewDocument).DocumentPaginator; paginator.ComputePageCount();
             var dialog=new PrintDialog {UserPageRangeEnabled=true,MinPage=1,MaxPage=(uint)paginator.PageCount,
@@ -41,7 +47,14 @@ internal sealed class PrintPreviewWindow : Window
             bool landscape=PreviewDocument.PageWidth>PreviewDocument.PageHeight;
             dialog.PrintTicket=new PrintTicket {PageOrientation=landscape?PageOrientation.Landscape:PageOrientation.Portrait,
                 PageMediaSize=new PageMediaSize(Math.Min(PreviewDocument.PageWidth,PreviewDocument.PageHeight),Math.Max(PreviewDocument.PageWidth,PreviewDocument.PageHeight))};
-            if(dialog.ShowDialog()!=true)return;
+            // WPF's native print dialog takes Application.MainWindow as its
+            // owner, regardless of which secondary window requested printing.
+            var application=Application.Current;
+            var previous=application?.MainWindow;
+            bool? accepted;
+            try {if(application!=null)application.MainWindow=this; accepted=dialog.ShowDialog();}
+            finally {if(application!=null)application.MainWindow=previous;}
+            if(accepted!=true)return;
             var capabilities=dialog.PrintQueue.GetPrintCapabilities(dialog.PrintTicket);
             var area=capabilities.PageImageableArea;
             if(area==null)throw new InvalidOperationException("打印机未报告可打印区域。");
@@ -53,5 +66,6 @@ internal sealed class PrintPreviewWindow : Window
             dialog.PrintDocument(new PrintPaginator(paginator,sheet,printable,first,last),"独立文字");
         }
         catch(Exception) {MessageBox.Show(this,"打印未完成，请检查页码范围、打印机连接与纸张设置。","打印失败");}
+        finally {printing=false;}
     }
 }

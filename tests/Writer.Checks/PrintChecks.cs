@@ -6,12 +6,16 @@ using System.Windows;
 
 internal static class PrintChecks
 {
-    internal static List<string> Run()
+    internal static List<string> Run(string root)
     {
         var owner=new MainWindow(); new WindowInteropHelper(owner).EnsureHandle();
         var before=JsonSerializer.Serialize(DocumentBridge.FromFlow(owner.Editor.Document));
         var model=new TextDocument(Enumerable.Range(1,150).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"分页验证第{i}段：中文内容保持。",false)},SpaceAfter:12)).ToList());
+        DocxStore.Save(System.IO.Path.Combine(root,"print-long.docx"),model);
+        owner.Foreground=System.Windows.Media.Brushes.White;
         var preview=new PrintPreviewWindow(owner,model);
+        if(preview.PreviewDocument.Foreground!=System.Windows.Media.Brushes.Black || preview.PreviewDocument.Background!=System.Windows.Media.Brushes.White)
+            throw new Exception("Print preview inherited dark-mode document ink or lost white paper");
         var paginator=((IDocumentPaginatorSource)preview.PreviewDocument).DocumentPaginator;
         paginator.ComputePageCount();
         if(paginator.PageCount<2)throw new Exception("Long preview was not paginated");
