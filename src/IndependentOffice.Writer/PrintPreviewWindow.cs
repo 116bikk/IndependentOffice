@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
+using System.Printing;
 
 namespace IndependentOffice.Writer;
 
@@ -12,6 +14,8 @@ internal sealed class PrintPreviewWindow : Window
     {
         Owner=owner; Title="分页预览与打印"; Width=1000; Height=800;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Background=owner.Background; Foreground=owner.Foreground;
+        Resources.MergedDictionaries.Add(owner.Resources);
         PreviewDocument=DocumentBridge.ToFlow(model);
         PreviewDocument.PageWidth=model.Page.WidthDip;
         PreviewDocument.PageHeight=model.Page.HeightDip;
@@ -21,15 +25,33 @@ internal sealed class PrintPreviewWindow : Window
         var panel=new DockPanel(); Content=panel;
         var toolbar=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(12)};
         DockPanel.SetDock(toolbar,Dock.Top); panel.Children.Add(toolbar);
-        var print=new Button {Content="打印…",Padding=new Thickness(16,7,16,7)};
+        var print=new Button {Content="打印…",Padding=new Thickness(16,7,16,7),Style=(Style)owner.FindResource("Primary")};
         toolbar.Children.Add(print);
-        toolbar.Children.Add(new TextBlock {Text="独立分页预览 · 正文编辑与撤销历史保持不变",Margin=new Thickness(16,0,0,0),VerticalAlignment=VerticalAlignment.Center});
+        toolbar.Children.Add(new TextBlock {Text="独立分页预览 · 打印时缩小适应可打印区域",Margin=new Thickness(16,0,0,0),VerticalAlignment=VerticalAlignment.Center});
         var viewer=new FlowDocumentPageViewer {Document=PreviewDocument}; panel.Children.Add(viewer);
-        print.Click+=(_,_)=> {
-            var dialog=new PrintDialog();
+        print.Click+=(_,_)=>Print();
+        CommandManager.AddPreviewExecutedHandler(this,(_,e)=> {if(e.Command==ApplicationCommands.Print){e.Handled=true; Print();}});
+    }
+    private void Print()
+    {
+        try {
+            var paginator=((IDocumentPaginatorSource)PreviewDocument).DocumentPaginator; paginator.ComputePageCount();
+            var dialog=new PrintDialog {UserPageRangeEnabled=true,MinPage=1,MaxPage=(uint)paginator.PageCount,
+                PageRange=new PageRange(1,paginator.PageCount)};
+            bool landscape=PreviewDocument.PageWidth>PreviewDocument.PageHeight;
+            dialog.PrintTicket=new PrintTicket {PageOrientation=landscape?PageOrientation.Landscape:PageOrientation.Portrait,
+                PageMediaSize=new PageMediaSize(Math.Min(PreviewDocument.PageWidth,PreviewDocument.PageHeight),Math.Max(PreviewDocument.PageWidth,PreviewDocument.PageHeight))};
             if(dialog.ShowDialog()!=true)return;
-            try {dialog.PrintDocument(((IDocumentPaginatorSource)PreviewDocument).DocumentPaginator,"独立文字");}
-            catch(Exception) {MessageBox.Show(this,"打印未完成，请检查打印机连接与纸张设置。","打印失败");}
-        };
+            var capabilities=dialog.PrintQueue.GetPrintCapabilities(dialog.PrintTicket);
+            var area=capabilities.PageImageableArea;
+            if(area==null)throw new InvalidOperationException("打印机未报告可打印区域。");
+            var sheet=new Size(capabilities.OrientedPageMediaWidth ?? dialog.PrintableAreaWidth,
+                capabilities.OrientedPageMediaHeight ?? dialog.PrintableAreaHeight);
+            int first=dialog.PageRangeSelection==PageRangeSelection.UserPages?dialog.PageRange.PageFrom:1;
+            int last=dialog.PageRangeSelection==PageRangeSelection.UserPages?dialog.PageRange.PageTo:paginator.PageCount;
+            var printable=new Rect(area.OriginWidth,area.OriginHeight,area.ExtentWidth,area.ExtentHeight);
+            dialog.PrintDocument(new PrintPaginator(paginator,sheet,printable,first,last),"独立文字");
+        }
+        catch(Exception) {MessageBox.Show(this,"打印未完成，请检查页码范围、打印机连接与纸张设置。","打印失败");}
     }
 }
