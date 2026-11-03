@@ -147,7 +147,10 @@ public sealed class PagedEditorPresenter : FrameworkElement
         // Remember its anchor so a drag can transfer to another sheet later.
         var opposite = editor.CaretPosition.CompareTo(editor.Selection.Start) == 0 ? editor.Selection.End : editor.Selection.Start;
         bool extend = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        if (index == CaretPage - 1)
+        bool nativeInput = e.OriginalSource is Visual source &&
+            (ReferenceEquals(source, editor) || editor.IsAncestorOf(source)) ||
+            e.OriginalSource is TextElement text && text.ContentStart.IsInSameDocument(editor.Document.ContentStart);
+        if (index == CaretPage - 1 && nativeInput)
         { anchor = e.ClickCount == 1 && e.OriginalSource is not Image && e.OriginalSource is not System.Windows.Controls.Primitives.Thumb ? extend ? opposite : position : null; return; }
         editor.Focus();
         if (extend) { anchor = opposite; editor.Selection.Select(opposite, position); }
