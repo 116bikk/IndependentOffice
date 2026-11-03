@@ -13,6 +13,15 @@ internal sealed class PrintPreviewWindow : Window
     internal FlowDocument PreviewDocument {get;}
     private bool printing;
     internal FlowDocumentPageViewer Viewer {get;}
+    internal FlowDocument CreatePrintDocument()
+    {
+        var document=DocumentBridge.ToFlow(DocumentBridge.FromFlow(PreviewDocument));
+        var page=DocumentPage.Get(PreviewDocument);
+        document.PageWidth=page.WidthDip;document.PageHeight=page.HeightDip;
+        document.PagePadding=page.Padding;document.ColumnWidth=page.WidthDip;document.ColumnGap=0;
+        document.Background=Brushes.White;document.Foreground=Brushes.Black;
+        return document;
+    }
     internal void FitPage()
     {
         if(Viewer.ActualWidth<=60 || Viewer.ActualHeight<=80)return;
@@ -52,7 +61,10 @@ internal sealed class PrintPreviewWindow : Window
         if(printing)return;
         printing=true;
         try {
-            var paginator=((IDocumentPaginatorSource)PreviewDocument).DocumentPaginator; paginator.ComputePageCount();
+            // The viewer may reformat its attached document for screen layout.
+            // Print an independent finite document at the stored paper size.
+            var printDocument=CreatePrintDocument();
+            var paginator=((IDocumentPaginatorSource)printDocument).DocumentPaginator; paginator.ComputePageCount();
             var dialog=new PrintDialog {UserPageRangeEnabled=true,MinPage=1,MaxPage=(uint)paginator.PageCount,
                 PageRange=new PageRange(1,paginator.PageCount)};
             bool landscape=PreviewDocument.PageWidth>PreviewDocument.PageHeight;

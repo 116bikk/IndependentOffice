@@ -18,6 +18,14 @@ internal static class PrintChecks
         fitPreview.Viewer.Measure(new Size(900,650));fitPreview.Viewer.Arrange(new Rect(0,0,900,650));fitPreview.Viewer.UpdateLayout();fitPreview.FitPage();
         if(fitPreview.Viewer.Zoom>=100 || fitPreview.Viewer.Zoom<fitPreview.Viewer.MinZoom)
             throw new Exception("Fit-page zoom did not fit portrait paper into preview viewport");
+        var detached=fitPreview.CreatePrintDocument();
+        var detachedPaginator=((IDocumentPaginatorSource)detached).DocumentPaginator;
+        detachedPaginator.ComputePageCount();
+        using(var printedPage=detachedPaginator.GetPage(0))
+            if(printedPage.Size!=new Size(model.Page.WidthDip,model.Page.HeightDip))
+                throw new Exception("Screen preview changed physical print paper size");
+        if(System.Text.Json.JsonSerializer.Serialize(DocumentBridge.FromFlow(detached))!=System.Text.Json.JsonSerializer.Serialize(model))
+            throw new Exception("Detached printing changed document content");
         var pageMap=new EditablePageLayout(model);
         if(pageMap.Pages.Count<2)throw new Exception("Editable page map did not paginate");
         foreach(var mapped in pageMap.Pages)
