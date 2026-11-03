@@ -18,4 +18,6 @@ dotnet artifacts/paged-check/Writer.Checks.dll paged-editing evidence/writer/pag
 
 本地实际截图与选区文本保存在 `evidence/writer/paged-editing/forward-selection.*`、`reverse-selection.*`，测试文档为 `selection-host.docx`。这些运行证据不随源码上传。
 
+2026-11-03 补充自动回归：逐页点击上下留白的映射结果必须留在该页；150 个短段落切换 A4 横向后页数增加，保存为 `landscape-editing.docx` 并重新载入后页数及纸张参数一致；切回纵向后页数恢复。以上为显示中的 MainWindow 对象检查，未替代真实鼠标与输入法验收。
+
 边界：这是编辑器行布局的自动分页；复杂表格跨页、超高行内对象、孤行控制及拖选到视口外的连续自动滚动仍需要进一步完善。反向选区的光标端点与 Shift 续选尚须进一步核对。导出与打印使用 WPF 有限页面排版，其复杂对象的分页位置可能与编辑视图不同。输入法候选窗和对象拖动仍需更多实际交互回归，不能据此声称完成 Word/WPS 级排版兼容。

@@ -95,6 +95,20 @@ internal static class PagedEditingChecks
         if(window.PagePresenter.CaretPage!=count || window.WorkspaceScroll.VerticalOffset<100)
             throw new Exception("Find did not reveal the final sheet");
         window.SearchQuery.Text="";window.SearchPanel.Visibility=Visibility.Collapsed;
+        var portrait=DocumentPage.Get(editor.Document);
+        var landscape=portrait with {WidthTwips=portrait.HeightTwips,HeightTwips=portrait.WidthTwips};
+        if(!window.ApplyPageLayout(landscape))throw new Exception("Landscape paper rejected");
+        Pump(window);
+        int landscapeCount=window.PagePresenter.PageCount;
+        if(landscapeCount<=count)throw new Exception("Shorter landscape sheets did not repaginate short paragraphs");
+        var landscapeFile=System.IO.Path.Combine(root,"landscape-editing.docx");
+        DocxStore.Save(landscapeFile,DocumentBridge.FromFlow(editor.Document));
+        editor.Document=DocumentBridge.ToFlow(DocxStore.Load(landscapeFile));Pump(window);
+        if(window.PagePresenter.PageCount!=landscapeCount || DocumentPage.Get(editor.Document)!=landscape)
+            throw new Exception("Landscape reopen changed editing pagination");
+        if(!window.ApplyPageLayout(portrait))throw new Exception("Portrait paper rejected");
+        Pump(window);
+        if(window.PagePresenter.PageCount!=count)throw new Exception("Returning to portrait left stale page slices");
         editor.Document=DocumentBridge.Empty();editor.Selection.Text=string.Concat(Enumerable.Repeat("中文长段落自动换行测试。",1000));Pump(window);
         if(window.PagePresenter.PageCount<2 || editor.Document.Blocks.Count!=1)throw new Exception("Single long paragraph did not paginate");
         editor.Document=DocumentBridge.Empty(); Pump(window); window.Close();
