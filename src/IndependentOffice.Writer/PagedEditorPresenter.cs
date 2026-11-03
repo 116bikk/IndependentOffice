@@ -163,7 +163,13 @@ public sealed class PagedEditorPresenter : FrameworkElement
         int index = Math.Clamp((int)(Math.Max(0, point.Y) / (page.HeightDip + Gap)), 0, slices.Count - 1);
         double y = Math.Clamp(point.Y - index * (page.HeightDip + Gap) - page.Padding.Top, 0,
             Math.Min(ContentHeight, slices[index].End - slices[index].Start) - .01) + slices[index].Start;
-        return editor.GetPositionFromPoint(new Point(point.X, y), true);
+        var hit = editor.GetPositionFromPoint(new Point(point.X, y), true);
+        // Nearest-position snapping can cross the page cut through paragraph
+        // whitespace. Keep margin clicks on the requested sheet's last line.
+        if (hit != null && index < slices.Count - 1 &&
+            hit.GetCharacterRect(LogicalDirection.Forward).Top >= slices[index].End - .5)
+            hit = hit.GetLineStartPosition(-1) ?? hit;
+        return hit;
     }
     protected override void OnPreviewMouseMove(MouseEventArgs e)
     {

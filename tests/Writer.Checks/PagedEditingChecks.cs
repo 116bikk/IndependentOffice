@@ -66,6 +66,17 @@ internal static class PagedEditingChecks
             var hit=window.PagePresenter.PositionAt(display);
             if(hit==null || hit.Paragraph!=paragraph)throw new Exception("Projected sheet hit returned another paragraph");
         }
+        var layout=DocumentPage.Get(editor.Document);
+        for(int sheet=0;sheet<count;sheet++)
+        foreach(double localY in new[]{0.0,layout.HeightDip-1})
+        {
+            var hit=window.PagePresenter.PositionAt(new Point(layout.Padding.Left+5,sheet*(layout.HeightDip+24)+localY));
+            if(hit==null)throw new Exception("Paper margin click did not resolve a text position");
+            var rect=hit.GetCharacterRect(LogicalDirection.Forward);
+            var slice=window.PagePresenter.Slices[sheet];
+            if(rect.Top<slice.Start-.5 || (sheet<count-1 && rect.Top>=slice.End-.5))
+                throw new Exception($"Paper margin on sheet {sheet+1} resolved to another sheet");
+        }
         var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(794,2300,96,96,System.Windows.Media.PixelFormats.Pbgra32);
         bitmap.Render(window.PagePresenter);
         byte[] pixel=new byte[4];
