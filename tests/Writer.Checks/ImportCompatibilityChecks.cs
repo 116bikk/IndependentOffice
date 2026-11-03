@@ -21,6 +21,14 @@ internal static class ImportCompatibilityChecks
         var saved=Path.Combine(root,"explicit-line-breaks-roundtrip.docx");
         DocxStore.Save(saved,loaded);
         if(Text(DocxStore.Load(saved))!=Text(loaded))throw new Exception("Line breaks changed after reopen");
-        return new(){"PASS explicit text-wrapping break and carriage return preserve Chinese through DOCX reopen"};
+        using(var package=WordprocessingDocument.Open(path,true))
+        {
+            var paragraph=package.MainDocumentPart!.Document.Body!.Elements<W.Paragraph>().Single();
+            paragraph.PrependChild(new W.ProofError{Type=W.ProofingErrorValues.SpellStart});
+            paragraph.AppendChild(new W.ProofError{Type=W.ProofingErrorValues.SpellEnd});
+            paragraph.Elements<W.Run>().Single().AppendChild(new W.LastRenderedPageBreak());
+        }
+        if(Text(DocxStore.Load(path))!=Text(loaded))throw new Exception("Proofing or layout metadata changed text");
+        return new(){"PASS explicit text-wrapping break and carriage return preserve Chinese through DOCX reopen", "PASS spelling markers and last-rendered-page metadata preserve body text without inserting breaks"};
     }
 }

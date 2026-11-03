@@ -114,7 +114,7 @@ public static partial class DocxStore
             if (node is W.ParagraphProperties) continue;
             // WPS adds _GoBack bookmark markers to an otherwise plain paragraph.
             // They carry no text or direct formatting in this supported subset.
-            if (node is W.BookmarkStart or W.BookmarkEnd) continue;
+            if (node is W.BookmarkStart or W.BookmarkEnd or W.ProofError) continue;
             if (node is DocumentFormat.OpenXml.Math.OfficeMath math) { segments.Add(new("",false,Equation:ReadEquation(math)));continue; }
             if (node is not W.Run run) throw new NotSupportedException("仅支持直接格式文本，不支持超链接、域、修订等对象。");
             if (run.RunProperties?.RunStyle != null) throw new NotSupportedException("当前不支持字符样式继承。");
@@ -142,6 +142,7 @@ public static partial class DocxStore
             foreach (var item in run.ChildElements)
             {
                 if (item is W.RunProperties) continue;
+                if (item is W.LastRenderedPageBreak) continue;
                 if (item is W.Text t) text += t.Text;
                 else if (item is W.TabChar) text += "\t";
                 else if (item is W.Break br && (br.Type == null || br.Type.Value == W.BreakValues.TextWrapping)) text += "\n";
