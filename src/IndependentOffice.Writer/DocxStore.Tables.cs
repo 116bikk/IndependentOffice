@@ -10,7 +10,7 @@ namespace IndependentOffice.Writer;
 public static partial class DocxStore
 {
     private static string TableTwips(double points) => Math.Round(points * 20).ToString(CultureInfo.InvariantCulture);
-    private static W.TableProperties TableProperties(DocumentTable table) => new(
+    private static W.TableProperties DefaultTableProperties(DocumentTable table) => new(
         new W.TableWidth { Type = W.TableWidthUnitValues.Dxa, Width = TableTwips(table.ColumnWidths.Sum()) },
         new W.TableJustification { Val = W.TableRowAlignmentValues.Left },
         new W.TableBorders(
@@ -26,6 +26,30 @@ public static partial class DocxStore
             new W.TableCellLeftMargin { Type = W.TableWidthValues.Dxa, Width = 80 },
             new W.BottomMargin { Type = W.TableWidthUnitValues.Dxa, Width = "80" },
             new W.TableCellRightMargin { Type = W.TableWidthValues.Dxa, Width = 80 }));
+    private static W.TableProperties TableProperties(DocumentTable table)
+    {
+        var properties=DefaultTableProperties(table);
+        if(table.Appearance is not {} a)return properties;
+        foreach(var border in properties.TableBorders!.ChildElements.Cast<W.BorderType>())
+        {border.Size=(uint)Math.Round(a.BorderPoints*8);border.Color=a.BorderColor;}
+        var margins=properties.TableCellMarginDefault!;
+        margins.TopMargin!.Width=TableTwips(a.PaddingTop);margins.BottomMargin!.Width=TableTwips(a.PaddingBottom);
+        margins.TableCellLeftMargin!.Width=(short)Math.Round(a.PaddingLeft*20);
+        margins.TableCellRightMargin!.Width=(short)Math.Round(a.PaddingRight*20);
+        return properties;
+    }
+    private static TableAppearance? ReadTableAppearance(W.TableProperties properties)
+    {
+        var border=properties.TableBorders?.TopBorder;
+        var margins=properties.TableCellMarginDefault;
+        double Width(string? value)=>value==null?TableBridge.PaddingPoints:
+            double.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var twips)?twips/20:
+            throw new InvalidDataException("表格内边距无效。");
+        var appearance=new TableAppearance((border?.Size?.Value ?? 4)/8.0,border?.Color?.Value ?? TableBridge.BorderColor,
+            Width(margins?.TopMargin?.Width?.Value),Width(margins?.TableCellRightMargin?.Width?.Value.ToString(CultureInfo.InvariantCulture)),
+            Width(margins?.BottomMargin?.Width?.Value),Width(margins?.TableCellLeftMargin?.Width?.Value.ToString(CultureInfo.InvariantCulture)));
+        return appearance==new TableAppearance()?null:appearance;
+    }
     private static W.TableCellProperties CellProperties(double width) => new(
         new W.TableCellWidth { Type = W.TableWidthUnitValues.Dxa, Width = TableTwips(width) });
     private static W.Table WriteTable(MainDocumentPart part, DocumentTable model, ref uint pictureId)
@@ -35,9 +59,14 @@ public static partial class DocxStore
         foreach (var row in model.Rows)
         {
             var tr = new W.TableRow();
+            int column=0;
             for (var i = 0; i < row.Cells.Count; i++)
             {
-                var tc = new W.TableCell(CellProperties(model.ColumnWidths[i]));
+                int span=row.Cells[i].ColumnSpan;
+                var properties=CellProperties(model.ColumnWidths.Skip(column).Take(span).Sum());
+                if(span>1)properties.Append(new W.GridSpan{Val=span});
+                var tc = new W.TableCell(properties);
+                column+=span;
                 foreach (var paragraph in row.Cells[i].Paragraphs) tc.Append(WriteParagraph(part, paragraph, ref pictureId));
                 tr.Append(tc);
             }
@@ -72,17 +101,21 @@ public static partial class DocxStore
             var cells = new System.Collections.Generic.List<DocumentCell>();
             foreach (var cell in row.Elements<W.TableCell>())
             {
-                var column = cells.Count;
+                var column = cells.Sum(c=>c.ColumnSpan);
+                int span=cell.GetFirstChild<W.TableCellProperties>()?.GridSpan?.Val?.Value ?? 1;
+                if(span<1 || column+span>widths.Count)throw new InvalidDataException("合并单元格超出表格网格。");
+                var expected=CellProperties(widths.Skip(column).Take(span).Sum());
+                if(span>1)expected.Append(new W.GridSpan{Val=span});
                 if (column >= widths.Count || cell.Elements<W.TableCellProperties>().Count() != 1 ||
-                    Signature(cell.GetFirstChild<W.TableCellProperties>()!) != Signature(CellProperties(widths[column])) ||
+                    Signature(cell.GetFirstChild<W.TableCellProperties>()!) != Signature(expected) ||
                     cell.ChildElements.Any(e => e is not W.TableCellProperties and not W.Paragraph))
                     throw new NotSupportedException("暂不支持合并、嵌套、单元格样式或不同列宽的表格。");
                 var paragraphs = cell.Elements<W.Paragraph>().Select(p => ReadParagraph(part, p, new NumberingReader(part))).ToList();
-                cells.Add(new(paragraphs));
+                cells.Add(new(paragraphs,span));
             }
             rows.Add(new(cells));
         }
-        var model = new DocumentTable(widths, rows); TableBridge.Validate(model);
+        var model = new DocumentTable(widths, rows,ReadTableAppearance(table.GetFirstChild<W.TableProperties>()!)); TableBridge.Validate(model);
         if (Signature(table.GetFirstChild<W.TableProperties>()!) != Signature(TableProperties(model)))
             throw new NotSupportedException("表格包含尚未支持的样式、边框、边距或布局。当前仅接受基础固定网格表格。");
         return model;

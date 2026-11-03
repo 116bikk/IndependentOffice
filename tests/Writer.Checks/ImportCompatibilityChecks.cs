@@ -7,6 +7,24 @@ internal static class ImportCompatibilityChecks
 {
     internal static List<string> Run(string root)
     {
+        var merged=TableBridge.Create(2,3);
+        merged.Rows[0].Cells.Clear();
+        merged.Rows[0].Cells.Add(new(new(){new(ParagraphAlignment.Center,new(){new("横向合并内容",true)})},3));
+        var mergedDocument=TextDocument.FromBlocks(new DocumentBlock[]{merged});
+        var appearanceDocument=TextDocument.FromBlocks(new DocumentBlock[]{merged with {Appearance=new(1,"000000",0,5.4,0,5.4)}});
+        var appearanceRoundtrip=DocumentBridge.FromFlow(DocumentBridge.ToFlow(appearanceDocument));
+        if(System.Text.Json.JsonSerializer.Serialize(appearanceDocument)!=System.Text.Json.JsonSerializer.Serialize(appearanceRoundtrip))
+            throw new Exception("Custom table border and padding changed in WPF");
+        var appearancePath=Path.Combine(root,"table-appearance.docx");
+        DocxStore.Save(appearancePath,appearanceDocument);
+        if(System.Text.Json.JsonSerializer.Serialize(DocxStore.Load(appearancePath))!=System.Text.Json.JsonSerializer.Serialize(appearanceDocument))
+            throw new Exception("Custom table border and padding changed in DOCX");
+        var mergedPath=Path.Combine(root,"merged-grid.docx");
+        DocxStore.Save(mergedPath,mergedDocument);
+        var mergedLoaded=DocxStore.Load(mergedPath);
+        var mergedFlow=DocumentBridge.FromFlow(DocumentBridge.ToFlow(mergedLoaded));
+        if(System.Text.Json.JsonSerializer.Serialize(mergedDocument)!=System.Text.Json.JsonSerializer.Serialize(mergedFlow))
+            throw new Exception("Horizontal grid span changed through DOCX and WPF");
         var path=Path.Combine(root,"explicit-line-breaks.docx");
         using(var package=WordprocessingDocument.Create(path,DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
         {

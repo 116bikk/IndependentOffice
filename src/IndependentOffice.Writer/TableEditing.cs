@@ -15,6 +15,11 @@ public static class TableEditing
         if (row < 0 || row >= source.Rows.Count || column < 0 || column >= source.ColumnWidths.Count)
             throw new InvalidDataException("当前单元格位置无效。");
         if (!Enum.IsDefined(edit)) throw new ArgumentOutOfRangeException(nameof(edit));
+        // Existing cell commands use a physical-cell index, not a grid index.
+        // Do not let them split or remove a different cell in imported spans.
+        if(source.Rows.Any(r=>r.Cells.Any(c=>c.ColumnSpan!=1)) &&
+            edit is TableEdit.ColumnBefore or TableEdit.ColumnAfter or TableEdit.DeleteColumn)
+            throw new NotSupportedException("合并表格暂不支持增删列；可继续编辑单元格文字。");
         if (edit == TableEdit.DeleteTable || edit == TableEdit.DeleteRow && source.Rows.Count == 1 ||
             edit == TableEdit.DeleteColumn && source.ColumnWidths.Count == 1) return null;
         var rows = source.Rows.Select(r => new DocumentRow(r.Cells.ToList())).ToList();
@@ -37,7 +42,7 @@ public static class TableEditing
                 widths = EqualWidths(source.ColumnWidths.Sum(), widths.Count - 1);
                 break;
         }
-        var candidate = new DocumentTable(widths, rows); TableBridge.Validate(candidate); return candidate;
+        var candidate = source with {ColumnWidths=widths,Rows=rows}; TableBridge.Validate(candidate); return candidate;
     }
     private static List<double> EqualWidths(double totalPoints, int columns)
     {

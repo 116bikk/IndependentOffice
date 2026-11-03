@@ -17,9 +17,11 @@ public record TextParagraph(ParagraphAlignment Alignment, List<TextSegment> Segm
     double SpaceBefore = 0, double SpaceAfter = 0, double LeftIndent = 0, double RightIndent = 0,
     double FirstLineIndent = 0, double ExactLineHeight = 0,
     ListKind ListKind = ListKind.None, int ListId = 0, int ListStart = 1, bool PageBreakBefore = false) : DocumentBlock;
-public record DocumentCell(List<TextParagraph> Paragraphs);
+public record DocumentCell(List<TextParagraph> Paragraphs, int ColumnSpan = 1);
 public record DocumentRow(List<DocumentCell> Cells);
-public record DocumentTable(List<double> ColumnWidths, List<DocumentRow> Rows) : DocumentBlock;
+public record TableAppearance(double BorderPoints = .5, string BorderColor = "A8B3C4",
+    double PaddingTop = 4, double PaddingRight = 4, double PaddingBottom = 4, double PaddingLeft = 4);
+public record DocumentTable(List<double> ColumnWidths, List<DocumentRow> Rows, TableAppearance? Appearance = null) : DocumentBlock;
 public record TextDocument
 {
     public PageLayout Page { get; init; } = PageLayout.Default;
