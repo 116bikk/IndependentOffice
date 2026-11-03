@@ -14,6 +14,10 @@ internal static class PrintChecks
         DocxStore.Save(System.IO.Path.Combine(root,"print-long.docx"),model);
         owner.Foreground=System.Windows.Media.Brushes.White;
         var preview=new PrintPreviewWindow(owner,model);
+        var fitPreview=new PrintPreviewWindow(owner,model);
+        fitPreview.Viewer.Measure(new Size(900,650));fitPreview.Viewer.Arrange(new Rect(0,0,900,650));fitPreview.Viewer.UpdateLayout();fitPreview.FitPage();
+        if(fitPreview.Viewer.Zoom>=100 || fitPreview.Viewer.Zoom<fitPreview.Viewer.MinZoom)
+            throw new Exception("Fit-page zoom did not fit portrait paper into preview viewport");
         var pageMap=new EditablePageLayout(model);
         if(pageMap.Pages.Count<2)throw new Exception("Editable page map did not paginate");
         foreach(var mapped in pageMap.Pages)

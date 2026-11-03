@@ -12,6 +12,13 @@ internal sealed class PrintPreviewWindow : Window
 {
     internal FlowDocument PreviewDocument {get;}
     private bool printing;
+    internal FlowDocumentPageViewer Viewer {get;}
+    internal void FitPage()
+    {
+        if(Viewer.ActualWidth<=60 || Viewer.ActualHeight<=80)return;
+        Viewer.Zoom=Math.Clamp(100*Math.Min((Viewer.ActualWidth-60)/PreviewDocument.PageWidth,
+            (Viewer.ActualHeight-80)/PreviewDocument.PageHeight),Viewer.MinZoom,Viewer.MaxZoom);
+    }
     internal PrintPreviewWindow(Window owner,TextDocument model)
     {
         Owner=owner; Title="分页预览与打印"; Width=1000; Height=800;
@@ -31,8 +38,12 @@ internal sealed class PrintPreviewWindow : Window
         DockPanel.SetDock(toolbar,Dock.Top); panel.Children.Add(toolbar);
         var print=new Button {Content="打印…",Padding=new Thickness(16,7,16,7),Style=(Style)owner.FindResource("Primary")};
         toolbar.Children.Add(print);
+        var fit=new Button {Content="适合整页",Margin=new Thickness(10,0,0,0),Padding=new Thickness(12,7,12,7)};
+        toolbar.Children.Add(fit);
         toolbar.Children.Add(new TextBlock {Text="独立分页预览 · 打印时缩小适应可打印区域",Margin=new Thickness(16,0,0,0),VerticalAlignment=VerticalAlignment.Center});
-        var viewer=new FlowDocumentPageViewer {Document=PreviewDocument}; panel.Children.Add(viewer);
+        Viewer=new FlowDocumentPageViewer {Document=PreviewDocument}; panel.Children.Add(Viewer);
+        fit.Click+=(_,_)=>FitPage();
+        Loaded+=(_,_)=>FitPage();
         print.Click+=(_,_)=>Print();
         CommandManager.AddPreviewExecutedHandler(this,(_,e)=> {if(e.Command==ApplicationCommands.Print){e.Handled=true; Print();}});
     }
