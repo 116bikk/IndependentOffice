@@ -144,7 +144,8 @@ public static partial class DocxStore
                 if (item is W.RunProperties) continue;
                 if (item is W.Text t) text += t.Text;
                 else if (item is W.TabChar) text += "\t";
-                else if (item is W.Break br && br.Type == null) text += "\n";
+                else if (item is W.Break br && (br.Type == null || br.Type.Value == W.BreakValues.TextWrapping)) text += "\n";
+                else if (item is W.CarriageReturn) text += "\n";
                 else if (item is W.Drawing drawing) { FlushText(); segments.Add(new("", false, Picture: ReadPicture(part, drawing))); }
                 else throw new NotSupportedException("不支持该文本对象或分页符。");
             }
