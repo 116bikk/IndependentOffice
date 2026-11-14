@@ -17,8 +17,7 @@ internal sealed class EditablePageLayout
     internal EditablePageLayout(TextDocument model)
     {
         Document=DocumentBridge.ToFlow(model);
-        Document.PageWidth=model.Page.WidthDip; Document.PageHeight=model.Page.HeightDip;
-        Document.PagePadding=model.Page.Padding; Document.ColumnWidth=model.Page.WidthDip; Document.ColumnGap=0;
+        PageFlow.Configure(Document, model.Page);
         var paginator=(DynamicDocumentPaginator)((IDocumentPaginatorSource)Document).DocumentPaginator;
         paginator.ComputePageCount();
         if(paginator.PageCount is <1 or >200)throw new InvalidDataException("分页编辑首版最多支持200页。");

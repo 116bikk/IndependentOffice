@@ -24,7 +24,10 @@ public partial class MainWindow
                 Editor.Document.Blocks.InsertBefore(table, replacement); Editor.Document.Blocks.Remove(table);
                 var focusRow = edit == TableEdit.RowAfter ? rowIndex + 1 : rowIndex;
                 var focusColumn = edit == TableEdit.ColumnAfter ? columnIndex + 1 : columnIndex;
-                var target = replacement.RowGroups[0].Rows[Math.Min(focusRow, candidate!.Rows.Count - 1)].Cells[Math.Min(focusColumn, candidate.ColumnWidths.Count - 1)];
+                // Column index is the physical cell in the edited row. A horizontally
+                // merged row has fewer cells than the grid, so clamp to that row.
+                var targetRow = replacement.RowGroups[0].Rows[Math.Min(focusRow, candidate!.Rows.Count - 1)];
+                var target = targetRow.Cells[Math.Min(focusColumn, targetRow.Cells.Count - 1)];
                 Editor.CaretPosition = target.Blocks.FirstBlock.ContentStart;
             }
             else

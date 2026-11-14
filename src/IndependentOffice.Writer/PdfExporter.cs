@@ -20,8 +20,7 @@ internal static class PdfExporter
     {
         PageLayout.Validate(document.Page);
         var flow=DocumentBridge.ToFlow(document);
-        flow.PageWidth=document.Page.WidthDip; flow.PageHeight=document.Page.HeightDip;
-        flow.PagePadding=document.Page.Padding; flow.ColumnWidth=flow.PageWidth; flow.ColumnGap=0;
+        PageFlow.Configure(flow, document.Page);
         var paginator=((IDocumentPaginatorSource)flow).DocumentPaginator;
         paginator.PageSize=new Size(flow.PageWidth,flow.PageHeight); paginator.ComputePageCount();
         int count=paginator.PageCount;

@@ -11,6 +11,10 @@ internal static class PrintChecks
         var owner=new MainWindow(); new WindowInteropHelper(owner).EnsureHandle();
         var before=JsonSerializer.Serialize(DocumentBridge.FromFlow(owner.Editor.Document));
         var model=new TextDocument(Enumerable.Range(1,150).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"分页验证第{i}段：中文内容保持。",false)},SpaceAfter:12)).ToList());
+        var configured=DocumentBridge.ToFlow(model); PageFlow.Configure(configured, model.Page);
+        double body=model.Page.WidthDip-model.Page.Padding.Left-model.Page.Padding.Right;
+        if(Math.Abs(configured.ColumnWidth-body)>.01 || configured.PagePadding!=model.Page.Padding)
+            throw new Exception("Print column width is not the editor body width");
         DocxStore.Save(System.IO.Path.Combine(root,"print-long.docx"),model);
         owner.Foreground=System.Windows.Media.Brushes.White;
         var preview=new PrintPreviewWindow(owner,model);

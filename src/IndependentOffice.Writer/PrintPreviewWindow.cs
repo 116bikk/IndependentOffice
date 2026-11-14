@@ -16,9 +16,7 @@ internal sealed class PrintPreviewWindow : Window
     internal FlowDocument CreatePrintDocument()
     {
         var document=DocumentBridge.ToFlow(DocumentBridge.FromFlow(PreviewDocument));
-        var page=DocumentPage.Get(PreviewDocument);
-        document.PageWidth=page.WidthDip;document.PageHeight=page.HeightDip;
-        document.PagePadding=page.Padding;document.ColumnWidth=page.WidthDip;document.ColumnGap=0;
+        PageFlow.Configure(document, DocumentPage.Get(PreviewDocument));
         document.Background=Brushes.White;document.Foreground=Brushes.Black;
         return document;
     }
@@ -35,11 +33,7 @@ internal sealed class PrintPreviewWindow : Window
         Background=owner.Background; Foreground=owner.Foreground;
         Resources.MergedDictionaries.Add(owner.Resources);
         PreviewDocument=DocumentBridge.ToFlow(model);
-        PreviewDocument.PageWidth=model.Page.WidthDip;
-        PreviewDocument.PageHeight=model.Page.HeightDip;
-        PreviewDocument.PagePadding=model.Page.Padding;
-        PreviewDocument.ColumnWidth=model.Page.WidthDip;
-        PreviewDocument.ColumnGap=0;
+        PageFlow.Configure(PreviewDocument, model.Page);
         PreviewDocument.Background=Brushes.White;
         PreviewDocument.Foreground=Brushes.Black;
         var panel=new DockPanel(); Content=panel;

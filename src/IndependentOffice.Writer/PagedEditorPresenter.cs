@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -22,9 +23,13 @@ public sealed class PagedEditorPresenter : FrameworkElement
     private readonly List<(double Start, double End)> slices = new();
     private RichTextBox? editor;
     private PageLayout page = PageLayout.Default;
-    private bool pending;
+    private bool pending, layoutDirty = true, reflowing;
     private TextPointer? anchor;
     private double sourceHeight;
+    private string? pageBreakKey;
+    private List<int>? pageBreakLengths;
+    private DispatcherTimer? dragScroll;
+    private int dragDirection;
     public UIElement? Content { get => input.Child; set { input.Child = value; InvalidateMeasure(); } }
     internal int PageCount => Math.Max(1, slices.Count);
     internal int CaretPage { get; private set; } = 1;
@@ -36,9 +41,11 @@ public sealed class PagedEditorPresenter : FrameworkElement
         Loaded += (_, _) => {
             editor = FindEditor(input);
             if (editor == null) return;
-            editor.TextChanged += (_, _) => Schedule();
+            editor.TextChanged += (_, _) => { layoutDirty = true; pageBreakKey = null; Schedule(); };
             editor.SelectionChanged += (_, _) => Schedule();
-            editor.SizeChanged += (_, _) => Schedule();
+            // Height changes with the text. Relayout only when the measure width changes,
+            // otherwise arranging the caret sheet schedules another reflow forever.
+            editor.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > .5) { layoutDirty = true; Schedule(); } };
             editor.LayoutUpdated += (_, _) => { if (slices.Count == 0 && editor.Document.ContentStart.HasValidLayout) Schedule(); };
             editor.RequestBringIntoView += (_, e) => { e.Handled = true; };
             Schedule();
@@ -56,7 +63,7 @@ public sealed class PagedEditorPresenter : FrameworkElement
     internal void SetPage(PageLayout value)
     {
         if (page == value) return;
-        page = value; InvalidateMeasure(); Schedule();
+        page = value; layoutDirty = true; pageBreakKey = null; InvalidateMeasure(); Schedule();
     }
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -82,43 +89,153 @@ public sealed class PagedEditorPresenter : FrameworkElement
     }
     internal void Reflow()
     {
-        if (editor == null || !editor.Document.ContentStart.HasValidLayout) return;
-        var lines = new List<(double Top, double Bottom)>();
-        TextPointer? position = editor.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        if (reflowing || editor == null || !editor.Document.ContentStart.HasValidLayout) return;
+        reflowing = true;
+        try
+        {
+            bool structureChanged = false;
+            if (layoutDirty || slices.Count == 0)
+            {
+                var lines = MeasureLines();
+                var updated = ChooseSlices(lines);
+                structureChanged = !slices.SequenceEqual(updated);
+                if (structureChanged) { slices.Clear(); slices.AddRange(updated); }
+                layoutDirty = false;
+                if (structureChanged) InvalidateMeasure();
+            }
+            var caret = editor.CaretPosition.GetCharacterRect(LogicalDirection.Forward);
+            int active = 1;
+            for (int i = slices.Count - 1; i >= 0; i--) if (caret.Top >= slices[i].Start - .5) { active = i + 1; break; }
+            bool moved = CaretPage != active; CaretPage = active;
+            if (structureChanged || moved) PagesChanged?.Invoke();
+            if (structureChanged || moved) InvalidateArrange();
+            InvalidateVisual();
+            // A drag owns the scroll position. BringIntoView would fight the autoscroll.
+            if (anchor == null && moved && editor.IsKeyboardFocusWithin)
+            {
+                var target = new Rect(page.Padding.Left, (active - 1) * (page.HeightDip + Gap) + page.Padding.Top + caret.Top - slices[active - 1].Start,
+                    Math.Max(2, caret.Width), Math.Max(20, caret.Height));
+                BringIntoView(target);
+            }
+        }
+        finally { reflowing = false; }
+    }
+    private List<PageFragment> MeasureLines()
+    {
+        var raw = new List<(double Top, double Bottom, TextPointer Start, TextPointer End)>();
+        TextPointer? position = editor!.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
         while (position != null)
         {
             var rect = position.GetCharacterRect(LogicalDirection.Forward);
-            if (!rect.IsEmpty && (lines.Count == 0 || rect.Top > lines[^1].Top + .1)) lines.Add((rect.Top, rect.Bottom));
             var next = position.GetLineStartPosition(1);
+            var end = next ?? editor.Document.ContentEnd;
+            if (!rect.IsEmpty && double.IsFinite(rect.Top) && double.IsFinite(rect.Bottom) &&
+                (raw.Count == 0 || rect.Top > raw[^1].Top + .1))
+                raw.Add((rect.Top, Math.Max(rect.Bottom, rect.Top + 1), position, end));
             if (next == null || next.CompareTo(position) <= 0) break;
             position = next;
         }
-        var forced = DocumentBridge.Paragraphs(editor.Document).Where(p => p.BreakPageBefore)
-            .Select(p => p.ContentStart.GetCharacterRect(LogicalDirection.Forward).Top).ToArray();
-        var updated = new List<(double Start, double End)>();
-        double start = page.Padding.Top;
-        foreach (var line in lines)
+        CoverTableRows(raw);
+        raw.Sort((a, b) => a.Top.CompareTo(b.Top));
+        var rowGroups = new Dictionary<TableRow, int>();
+        int nextGroup = 1;
+        foreach (var table in editor.Document.Blocks.OfType<Table>())
+            foreach (var row in table.RowGroups.SelectMany(group => group.Rows))
+                rowGroups[row] = nextGroup++;
+        var lines = new List<PageFragment>(raw.Count);
+        foreach (var line in raw)
         {
-            if (line.Top > start + .5 && (line.Bottom > start + ContentHeight + .5 || forced.Any(y => Math.Abs(y - line.Top) < .5)))
-            { updated.Add((start, line.Top)); start = line.Top; }
+            int group = 0;
+            bool breakBefore = false;
+            var row = RowOf(line.Start);
+            if (row != null && rowGroups.TryGetValue(row, out var rowGroup)) group = rowGroup;
+            else if (ContainsObject(line.Start, line.End)) group = nextGroup++;
+            else breakBefore = BreaksBefore(line.Start);
+            lines.Add(new PageFragment(line.Top, line.Bottom, group, breakBefore));
         }
-        updated.Add((start, Math.Max(start + 1, lines.Count > 0 ? lines[^1].Bottom : start + 1)));
-        bool changed = !slices.SequenceEqual(updated);
-        if (changed) { slices.Clear(); slices.AddRange(updated); }
-        var caret = editor.CaretPosition.GetCharacterRect(LogicalDirection.Forward);
-        int active = 1;
-        for (int i = slices.Count - 1; i >= 0; i--) if (caret.Top >= slices[i].Start - .5) { active = i + 1; break; }
-        bool moved = CaretPage != active; CaretPage = active;
-        if (changed || moved) PagesChanged?.Invoke();
-        if (changed) InvalidateMeasure();
-        if (changed || moved) InvalidateArrange();
-        InvalidateVisual();
-        if (moved || (changed && editor.IsKeyboardFocusWithin))
+        return lines;
+    }
+    private void CoverTableRows(List<(double Top, double Bottom, TextPointer Start, TextPointer End)> raw)
+    {
+        var covered = new HashSet<TableRow>();
+        foreach (var line in raw)
         {
-            var target = new Rect(page.Padding.Left, (active - 1) * (page.HeightDip + Gap) + page.Padding.Top + caret.Top - slices[active - 1].Start,
-                Math.Max(2, caret.Width), Math.Max(20, caret.Height));
-            BringIntoView(target);
+            var row = RowOf(line.Start);
+            if (row != null) covered.Add(row);
         }
+        foreach (var table in editor!.Document.Blocks.OfType<Table>())
+            foreach (var row in table.RowGroups.SelectMany(group => group.Rows))
+            {
+                if (covered.Contains(row)) continue;
+                foreach (var paragraph in row.Cells.SelectMany(cell => cell.Blocks.OfType<Paragraph>()))
+                {
+                    var start = paragraph.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+                    if (start == null) continue;
+                    var rect = start.GetCharacterRect(LogicalDirection.Forward);
+                    if (rect.IsEmpty || !double.IsFinite(rect.Top) || raw.Any(item => Math.Abs(item.Top - rect.Top) < .1)) continue;
+                    raw.Add((rect.Top, Math.Max(rect.Bottom, rect.Top + 1), start, paragraph.ContentEnd));
+                }
+            }
+    }
+    private static TableRow? RowOf(TextPointer pointer)
+    {
+        for (DependencyObject? node = pointer.Parent; node != null; node = (node as TextElement)?.Parent)
+            if (node is TableRow row) return row;
+        return null;
+    }
+    private static bool ContainsObject(TextPointer start, TextPointer end)
+    {
+        for (DependencyObject? node = start.Parent; node is Inline inline; node = inline.Parent)
+            if (inline is InlineUIContainer) return true;
+        var cursor = start;
+        while (cursor != null && cursor.CompareTo(end) < 0)
+        {
+            if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart &&
+                cursor.GetAdjacentElement(LogicalDirection.Forward) is InlineUIContainer) return true;
+            var next = cursor.GetNextContextPosition(LogicalDirection.Forward);
+            if (next == null || next.CompareTo(cursor) <= 0) break;
+            cursor = next;
+        }
+        return false;
+    }
+    private static bool BreaksBefore(TextPointer lineStart)
+    {
+        var paragraph = lineStart.Paragraph;
+        if (paragraph?.BreakPageBefore != true || paragraph.Parent is not FlowDocument) return false;
+        var first = paragraph.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        if (first == null) return false;
+        var firstRect = first.GetCharacterRect(LogicalDirection.Forward);
+        var rect = lineStart.GetCharacterRect(LogicalDirection.Forward);
+        return !firstRect.IsEmpty && !rect.IsEmpty && Math.Abs(firstRect.Top - rect.Top) < .5;
+    }
+    private List<(double Start, double End)> ChooseSlices(List<PageFragment> lines)
+    {
+        var planned = PageSlicePlanner.Plan(lines, page.Padding.Top, ContentHeight);
+        var printed = TryPrintSlices(lines) ?? planned;
+        printed = PageSlicePlanner.KeepRows(printed, lines, ContentHeight);
+        return PageSlicePlanner.BandOversized(printed, lines, ContentHeight);
+    }
+    private List<(double Start, double End)>? TryPrintSlices(List<PageFragment> lines)
+    {
+        if (editor == null) return null;
+        try
+        {
+            var model = DocumentBridge.FromFlow(editor.Document);
+            var signature = page.WidthTwips + ":" + page.HeightTwips + ":" + page.LeftTwips + ":" + page.TopTwips + ":" +
+                page.RightTwips + ":" + page.BottomTwips + "\n" + JsonSerializer.Serialize(model);
+            if (signature != pageBreakKey || pageBreakLengths == null)
+            {
+                var mirror = DocumentBridge.ToFlow(model);
+                PageFlow.Configure(mirror, page);
+                var lengths = PageFlow.BreakLengths(mirror);
+                if (lengths.Count == 0) return null;
+                pageBreakLengths = lengths;
+                pageBreakKey = signature;
+            }
+            return PageSlicePlanner.Project(editor.Document, pageBreakLengths, lines, page.Padding.Top);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or ArgumentException or InvalidOperationException or IOException or JsonException)
+        { return null; }
     }
     protected override void OnRender(DrawingContext dc)
     {
@@ -173,15 +290,96 @@ public sealed class PagedEditorPresenter : FrameworkElement
     }
     protected override void OnPreviewMouseMove(MouseEventArgs e)
     {
-        if (anchor == null || e.LeftButton != MouseButtonState.Pressed) return;
+        if (anchor == null || e.LeftButton != MouseButtonState.Pressed || editor == null) return;
+        var scroll = ScrollHost;
+        if (scroll != null && scroll.ViewportHeight > 1)
+        {
+            var view = e.GetPosition(scroll);
+            const double edge = 32;
+            int direction = view.Y < edge ? -1 : view.Y > scroll.ViewportHeight - edge ? 1 : 0;
+            if (direction != 0)
+            {
+                dragDirection = direction;
+                CaptureMouse();
+                EnsureDragTimer();
+                StepDragScroll(true, 0);
+                e.Handled = true;
+                return;
+            }
+            dragDirection = 0;
+        }
         var point = e.GetPosition(this);
         int index = Math.Clamp((int)(Math.Max(0, point.Y) / (page.HeightDip + Gap)), 0, PageCount - 1);
         if (!IsMouseCaptured && index == CaretPage - 1) return;
         if (PositionAt(point) is not { } end || !anchor.IsInSameDocument(end)) return;
-        CaptureMouse(); editor!.Selection.Select(anchor, end); Reflow(); e.Handled = true;
+        CaptureMouse(); editor.Selection.Select(anchor, end); Reflow(); e.Handled = true;
+    }
+    // Checks call this without injecting a mouse button. Direction is -1 or +1.
+    internal void DragOutside(int direction, double distance)
+    {
+        if (editor == null) throw new InvalidOperationException("编辑器尚未就绪。");
+        if (direction == 0) throw new ArgumentOutOfRangeException(nameof(direction));
+        anchor = editor.CaretPosition.GetInsertionPosition(LogicalDirection.Forward) ?? editor.CaretPosition;
+        dragDirection = direction;
+        StepDragScroll(false, distance);
+        anchor = null;
+        dragDirection = 0;
+        dragScroll?.Stop();
+    }
+    private ScrollViewer? ScrollHost
+    {
+        get
+        {
+            DependencyObject? node = this;
+            while (node != null)
+            {
+                if (node is ScrollViewer viewer && viewer.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled) return viewer;
+                node = VisualTreeHelper.GetParent(node);
+            }
+            return null;
+        }
+    }
+    private void EnsureDragTimer()
+    {
+        if (dragScroll != null) { if (!dragScroll.IsEnabled) dragScroll.Start(); return; }
+        dragScroll = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Input, (_, _) => StepDragScroll(true, 0), Dispatcher);
+        dragScroll.Start();
+    }
+    private void StepDragScroll(bool requireButton, double distance)
+    {
+        var origin = anchor;
+        var box = editor;
+        if (origin == null || box == null || dragDirection == 0)
+        { dragScroll?.Stop(); return; }
+        if (requireButton && Mouse.LeftButton != MouseButtonState.Pressed)
+        { dragScroll?.Stop(); anchor = null; dragDirection = 0; return; }
+        var scroll = ScrollHost;
+        if (scroll == null || scroll.ViewportHeight <= 1) return;
+        double step = Math.Abs(distance) > 0 ? Math.Abs(distance) : 28;
+        double next = Math.Clamp(scroll.VerticalOffset + dragDirection * step, 0, Math.Max(0, scroll.ScrollableHeight));
+        if (Math.Abs(next - scroll.VerticalOffset) > .5)
+        {
+            scroll.ScrollToVerticalOffset(next);
+            scroll.UpdateLayout();
+        }
+        double edgeY = dragDirection < 0 ? 4 : Math.Max(4, scroll.ViewportHeight - 4);
+        var point = scroll.TranslatePoint(new Point(Math.Max(page.Padding.Left + 8, scroll.ViewportWidth / 2), edgeY), this);
+        var end = PositionAt(point);
+        if (end == null)
+            end = dragDirection < 0
+                ? box.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward)
+                : box.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+        if (end != null && origin.IsInSameDocument(end)) box.Selection.Select(origin, end);
+        Reflow();
     }
     protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
-    { anchor = null; if (IsMouseCaptured) { ReleaseMouseCapture(); e.Handled = true; } }
+    {
+        anchor = null; dragDirection = 0; dragScroll?.Stop();
+        if (IsMouseCaptured) { ReleaseMouseCapture(); e.Handled = true; }
+    }
     protected override void OnLostMouseCapture(MouseEventArgs e)
-    { if (ReferenceEquals(e.OriginalSource, this)) anchor = null; base.OnLostMouseCapture(e); }
+    {
+        if (ReferenceEquals(e.OriginalSource, this)) { anchor = null; dragDirection = 0; dragScroll?.Stop(); }
+        base.OnLostMouseCapture(e);
+    }
 }

@@ -29,6 +29,39 @@ public static class DocumentBridge
         }
         return text.ToString();
     }
+    // Pointer where Text(ContentStart, pointer) has exactly `length` characters.
+    // Same newline rules as Text, so print page starts can be replayed on the live document.
+    internal static TextPointer? AtTextLength(FlowDocument document, int length)
+    {
+        if (length < 0) return null;
+        var cursor = document.ContentStart;
+        int count = 0;
+        while (cursor != null && cursor.CompareTo(document.ContentEnd) < 0)
+        {
+            if (count == length) return cursor;
+            if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+            {
+                var run = cursor.GetTextInRun(LogicalDirection.Forward);
+                var room = Math.Max(0, cursor.GetOffsetToPosition(document.ContentEnd));
+                var take = Math.Min(run.Length, room);
+                if (count + take >= length) return cursor.GetPositionAtOffset(length - count);
+                count += take;
+                var next = cursor.GetPositionAtOffset(take);
+                if (next == null || next.CompareTo(cursor) <= 0) return null;
+                cursor = next;
+            }
+            else
+            {
+                if (cursor.GetAdjacentElement(LogicalDirection.Forward) is LineBreak) count++;
+                if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementEnd && cursor.Parent is Paragraph) count++;
+                var next = cursor.GetNextContextPosition(LogicalDirection.Forward);
+                if (count >= length) return next ?? document.ContentEnd;
+                if (next == null || next.CompareTo(cursor) <= 0) break;
+                cursor = next;
+            }
+        }
+        return count == length ? cursor ?? document.ContentEnd : null;
+    }
     public static IEnumerable<Paragraph> Paragraphs(FlowDocument flow) => WalkParagraphs(flow.Blocks);
     private static IEnumerable<Paragraph> WalkParagraphs(IEnumerable<Block> blocks) => blocks.SelectMany(block => block switch {
         Paragraph p => new[] { p },
