@@ -47,13 +47,10 @@ public static partial class DocxStore
     private static TableAlignment ReadAlignment(W.TableProperties properties)
     {
         var value = properties.TableJustification?.Val?.Value;
-        return value switch
-        {
-            null or W.TableRowAlignmentValues.Left => TableAlignment.Left,
-            W.TableRowAlignmentValues.Center => TableAlignment.Center,
-            W.TableRowAlignmentValues.Right => TableAlignment.Right,
-            _ => throw new NotSupportedException("暂不支持该表格对齐方式。")
-        };
+        if (value is null || value == W.TableRowAlignmentValues.Left) return TableAlignment.Left;
+        if (value == W.TableRowAlignmentValues.Center) return TableAlignment.Center;
+        if (value == W.TableRowAlignmentValues.Right) return TableAlignment.Right;
+        throw new NotSupportedException("暂不支持该表格对齐方式。");
     }
     private static TableAppearance? ReadTableAppearance(W.TableProperties properties)
     {

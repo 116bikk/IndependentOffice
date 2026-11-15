@@ -105,7 +105,7 @@ public static class TableBridge
                 flowRow.Cells.Add(flowCell);
             }
         }
-        if (contentWidthPoints is double content) Place(table, content);
+        if (contentWidthPoints is double textColumnPoints) Place(table, textColumnPoints);
         return table;
     }
     internal static DocumentTable FromFlow(Table table)
