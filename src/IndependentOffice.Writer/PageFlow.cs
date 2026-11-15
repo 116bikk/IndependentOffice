@@ -40,7 +40,14 @@ internal static class PageFlow
     }
 }
 
-internal readonly record struct PageFragment(double Top, double Bottom, int Group, bool BreakBefore);
+// TextTop/TextBottom are the character box when Top/Bottom include cell border and padding.
+// NaN means the fragment has no extra chrome.
+internal readonly record struct PageFragment(double Top, double Bottom, int Group, bool BreakBefore,
+    double TextTop = double.NaN, double TextBottom = double.NaN)
+{
+    internal double ContentTop => double.IsNaN(TextTop) ? Top : TextTop;
+    internal double ContentBottom => double.IsNaN(TextBottom) ? Bottom : TextBottom;
+}
 
 // Packs measured line boxes into contiguous sheet ranges.
 // Grouped fragments (a table row, or one image/formula line) stay together when they
@@ -126,7 +133,8 @@ internal static class PageSlicePlanner
         IReadOnlyList<PageFragment> lines, double height)
     {
         var rows = lines.Where(line => line.Group != 0).GroupBy(line => line.Group)
-            .Select(group => (Top: group.Min(line => line.Top), Bottom: group.Max(line => line.Bottom)))
+            .Select(group => new PageFragment(group.Min(line => line.Top), group.Max(line => line.Bottom), group.Key, false,
+                group.Min(line => line.ContentTop), group.Max(line => line.ContentBottom)))
             .Where(row => row.Bottom > row.Top + .5 && row.Bottom - row.Top <= height + .5).ToList();
         var result = slices.ToList();
         for (int i = 0; i < result.Count - 1; i++)
@@ -135,10 +143,13 @@ internal static class PageSlicePlanner
             int row = rows.FindIndex(item => y > item.Top + .5 && y < item.Bottom - .5);
             if (row < 0) continue;
             var item = rows[row];
-            // A cut inside a row that still ends inside this sheet belongs after the row.
-            // Moving it to the row top drops a whole row that print already kept.
-            bool fits = item.Bottom <= result[i].Start + height + .5;
-            double edge = fits ? item.Bottom : item.Top;
+            double textTop = item.ContentTop;
+            // The text line starts below the cell border. A cut there leaves the border
+            // on the previous sheet. Move that cut up to the border; do not pull the
+            // row's text back onto a page that already ended at the text.
+            double edge = y <= textTop + .5 ? item.Top
+                : item.Bottom <= result[i].Start + height + .5 ? item.Bottom : item.Top;
+            if (Math.Abs(edge - y) < .5) continue;
             if (edge <= result[i].Start + .5 || edge >= result[i + 1].End - .5) continue;
             result[i] = (result[i].Start, edge);
             result[i + 1] = (edge, result[i + 1].End);
@@ -233,16 +244,18 @@ internal static class PageSlicePlanner
             var line = lines[i];
             if (!double.IsFinite(line.Top) || !double.IsFinite(line.Bottom) || line.Bottom <= line.Top + .01) { i++; continue; }
             if (line.Group == 0) { blocks.Add(line); i++; continue; }
-            double top = line.Top, bottom = line.Bottom;
+            double top = line.Top, bottom = line.Bottom, textTop = line.ContentTop, textBottom = line.ContentBottom;
             int group = line.Group;
             int next = i + 1;
             while (next < lines.Count && lines[next].Group == group)
             {
                 top = Math.Min(top, lines[next].Top);
                 bottom = Math.Max(bottom, lines[next].Bottom);
+                textTop = Math.Min(textTop, lines[next].ContentTop);
+                textBottom = Math.Max(textBottom, lines[next].ContentBottom);
                 next++;
             }
-            if (bottom > top + .01) blocks.Add(new PageFragment(top, bottom, group, line.BreakBefore));
+            if (bottom > top + .01) blocks.Add(new PageFragment(top, bottom, group, line.BreakBefore, textTop, textBottom));
             i = next;
         }
         return blocks;

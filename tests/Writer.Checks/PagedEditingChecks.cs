@@ -127,6 +127,8 @@ internal static class PagedEditingChecks
         editor.Document=DocumentBridge.Empty();editor.Selection.Text=string.Concat(Enumerable.Repeat("中文长段落自动换行测试。",1000));Pump(window);
         if(window.PagePresenter.PageCount<2 || editor.Document.Blocks.Count!=1)throw new Exception("Single long paragraph did not paginate");
         ComplexObjects(window);
+        EmptyTableAtBreak(window);
+        results.Add("PASS an empty table near a sheet edge keeps its border with the row");
         results.Add("PASS fitting table rows, images and formulas stay intact and match print page text");
         results.Add("PASS an image taller than the body continues on later editing sheets");
         editor.Document=DocumentBridge.Empty(); Pump(window); window.Close();
@@ -152,6 +154,11 @@ internal static class PagedEditingChecks
         if(kept.Count!=2 || Math.Abs(kept[0].End-80)>.001 || Math.Abs(kept[1].Start-80)>.001)throw new Exception("KeepRows moved a row that still fits onto the next page");
         var pushed=PageSlicePlanner.KeepRows(new[]{(0d,70d),(70d,220d)}, new[]{new PageFragment(60,90,1,false), new PageFragment(90,150,1,false)}, 100);
         if(pushed.Count!=2 || Math.Abs(pushed[0].End-60)>.001 || Math.Abs(pushed[1].Start-60)>.001)throw new Exception("KeepRows left a cut inside a row that does not fit");
+        var border=new PageFragment(90,112,1,false,96,112);
+        var lifted=PageSlicePlanner.KeepRows(new[]{(0d,96d),(96d,220d)}, new[]{border}, 100);
+        if(lifted.Count!=2 || Math.Abs(lifted[0].End-90)>.001 || Math.Abs(lifted[1].Start-90)>.001)throw new Exception("A cut at the text left the cell border on the previous page");
+        var keptText=PageSlicePlanner.KeepRows(new[]{(0d,114d),(114d,220d)}, new[]{border}, 100);
+        if(Math.Abs(keptText[0].End-114)>.001)throw new Exception("KeepRows dropped a row whose text already ended before the cut");
         var tall=PageSlicePlanner.KeepRows(new[]{(0d,50d),(50d,220d)}, new[]{new PageFragment(10,200,2,false)}, 100);
         if(Math.Abs(tall[0].End-50)>.001)throw new Exception("KeepRows moved a cut inside an oversized row");
         var flow=DocumentBridge.ToFlow(TextDocument.FromBlocks(new DocumentBlock[]{
@@ -280,5 +287,35 @@ internal static class PagedEditingChecks
         if(window.PagePresenter.PageCount!=pages)throw new Exception("Undo did not restore tall-image sheets");
         if(!editor.Document.Blocks.OfType<Paragraph>().SelectMany(p=>p.Inlines.OfType<InlineUIContainer>()).Any())
             throw new Exception("Undo dropped the tall image");
+    }
+    private static void EmptyTableAtBreak(MainWindow window)
+    {
+        var editor=window.Editor;
+        double body=DocumentPage.Get(editor.Document).HeightDip-DocumentPage.Get(editor.Document).Padding.Top-DocumentPage.Get(editor.Document).Padding.Bottom;
+        bool nearBreak=false;
+        for(int count=4;count<=70 && !nearBreak;count++)
+        {
+            var blocks=new List<DocumentBlock>();
+            blocks.AddRange(Enumerable.Range(1,count).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"编号靠近页底第{i}条。",false)},SpaceAfter:6)));
+            blocks.Add(TableBridge.Create(3,3));
+            editor.Document=DocumentBridge.ToFlow(TextDocument.FromBlocks(blocks));
+            Pump(window);
+            foreach(var row in editor.Document.Blocks.OfType<Table>().Single().RowGroups[0].Rows)
+            {
+                var cell=row.Cells[0];
+                var start=cell.Blocks.FirstBlock!.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+                var end=cell.Blocks.FirstBlock.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+                if(start.IsEmpty || end.IsEmpty)throw new Exception("Empty table cell has no line box");
+                double visualTop=start.Top-cell.Padding.Top-cell.BorderThickness.Top;
+                double visualBottom=end.Bottom+cell.Padding.Bottom+cell.BorderThickness.Bottom;
+                if(SheetOf(window, visualTop+.2)!=SheetOf(window, start.Top))
+                    throw new Exception("Empty table border stayed on the previous sheet");
+                if(visualBottom-visualTop<=body+.5 && SheetOf(window, visualTop+.2)!=SheetOf(window, Math.Max(visualTop+.2, visualBottom-.2)))
+                    throw new Exception("Fitting empty table row was sliced by the sheet gutter");
+                foreach(var slice in window.PagePresenter.Slices)
+                    if(Math.Abs(slice.Start-start.Top)<48 || Math.Abs(slice.End-start.Top)<48) nearBreak=true;
+            }
+        }
+        if(!nearBreak)throw new Exception("Could not place an empty table near a sheet boundary");
     }
 }

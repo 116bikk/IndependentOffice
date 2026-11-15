@@ -149,10 +149,33 @@ public sealed class PagedEditorPresenter : FrameworkElement
             int group = 0;
             bool breakBefore = false;
             var row = RowOf(line.Start);
-            if (row != null && rowGroups.TryGetValue(row, out var rowGroup)) group = rowGroup;
+            double top = line.Top, bottom = line.Bottom;
+            if (row != null && rowGroups.TryGetValue(row, out var rowGroup))
+            {
+                group = rowGroup;
+                // Character boxes sit inside the cell. Include the border and padding
+                // so a sheet edge cannot keep only the top rule on the previous page.
+                if (row.Cells.FirstOrDefault() is { } cell)
+                    top -= cell.Padding.Top + cell.BorderThickness.Top;
+            }
             else if (ContainsObject(line.Start, line.End)) group = nextGroup++;
             else breakBefore = BreaksBefore(line.Start);
-            lines.Add(new PageFragment(line.Top, line.Bottom, group, breakBefore));
+            lines.Add(new PageFragment(top, bottom, group, breakBefore, line.Top, line.Bottom));
+        }
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Group == 0) continue;
+            double floor = 0;
+            bool found = false;
+            for (int j = i - 1; j >= 0; j--)
+            {
+                if (lines[j].Group == lines[i].Group) continue;
+                floor = lines[j].Bottom;
+                found = true;
+                break;
+            }
+            // Don't pull the break up into the previous paragraph.
+            if (found && lines[i].Top < floor) lines[i] = lines[i] with { Top = floor };
         }
         return lines;
     }
