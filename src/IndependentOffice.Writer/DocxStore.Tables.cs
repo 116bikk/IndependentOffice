@@ -12,7 +12,7 @@ public static partial class DocxStore
     private static string TableTwips(double points) => Math.Round(points * 20).ToString(CultureInfo.InvariantCulture);
     private static W.TableProperties DefaultTableProperties(DocumentTable table) => new(
         new W.TableWidth { Type = W.TableWidthUnitValues.Dxa, Width = TableTwips(table.ColumnWidths.Sum()) },
-        new W.TableJustification { Val = W.TableRowAlignmentValues.Left },
+        new W.TableJustification { Val = Justification(table.Alignment) },
         new W.TableBorders(
             new W.TopBorder { Val = W.BorderValues.Single, Size = 4, Color = TableBridge.BorderColor },
             new W.LeftBorder { Val = W.BorderValues.Single, Size = 4, Color = TableBridge.BorderColor },
@@ -37,6 +37,23 @@ public static partial class DocxStore
         margins.TableCellLeftMargin!.Width=(short)Math.Round(a.PaddingLeft*20);
         margins.TableCellRightMargin!.Width=(short)Math.Round(a.PaddingRight*20);
         return properties;
+    }
+    private static W.TableRowAlignmentValues Justification(TableAlignment alignment) => alignment switch
+    {
+        TableAlignment.Center => W.TableRowAlignmentValues.Center,
+        TableAlignment.Right => W.TableRowAlignmentValues.Right,
+        _ => W.TableRowAlignmentValues.Left
+    };
+    private static TableAlignment ReadAlignment(W.TableProperties properties)
+    {
+        var value = properties.TableJustification?.Val?.Value;
+        return value switch
+        {
+            null or W.TableRowAlignmentValues.Left => TableAlignment.Left,
+            W.TableRowAlignmentValues.Center => TableAlignment.Center,
+            W.TableRowAlignmentValues.Right => TableAlignment.Right,
+            _ => throw new NotSupportedException("暂不支持该表格对齐方式。")
+        };
     }
     private static TableAppearance? ReadTableAppearance(W.TableProperties properties)
     {
@@ -115,7 +132,8 @@ public static partial class DocxStore
             }
             rows.Add(new(cells));
         }
-        var model = new DocumentTable(widths, rows,ReadTableAppearance(table.GetFirstChild<W.TableProperties>()!)); TableBridge.Validate(model);
+        var properties = table.GetFirstChild<W.TableProperties>()!;
+        var model = new DocumentTable(widths, rows, ReadTableAppearance(properties), ReadAlignment(properties)); TableBridge.Validate(model);
         if (Signature(table.GetFirstChild<W.TableProperties>()!) != Signature(TableProperties(model)))
             throw new NotSupportedException("表格包含尚未支持的样式、边框、边距或布局。当前仅接受基础固定网格表格。");
         return model;

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Documents;
 using System.Xml.Linq;
 using IndependentOffice.Writer;
+using DocumentPage = IndependentOffice.Writer.DocumentPage;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 using DocumentFormat.OpenXml.Packaging;
 
@@ -145,6 +146,30 @@ internal static class TableChecks
             Require(rejected && ReferenceEquals(instance,window.Editor.Document) && previous==Snapshot(DocumentBridge.FromFlow(instance)),"Unsupported table replaced current editor: "+mutation);
         }
         results.Add("PASS: merged/nested/styled/ragged DOCX tables reject without replacing current document or embedded picture");
+        var widthPath=Path.Combine(root,"table-body-width.docx");
+        DocxStore.Save(widthPath,new TextDocument(new(){P("栏宽")}));
+        window.LoadDocument(widthPath); window.InsertTable(2,2);
+        var fitted=Table(DocumentBridge.FromFlow(window.Editor.Document));
+        double body=TableBridge.BodyWidthPoints(DocumentPage.Get(window.Editor.Document));
+        Require(body>432 && Math.Abs(fitted.ColumnWidths.Sum()-body)<.001 && fitted.Alignment==TableAlignment.Left,"Inserted table left a gap beside the body column");
+        results.Add("PASS: a newly inserted table uses the current body width instead of a fixed 432-point row");
+        var narrow=TableBridge.Create(1,2);
+        var narrowDoc=TextDocument.FromBlocks(new DocumentBlock[]{P("窄表前"), narrow, P("窄表后")});
+        var narrowPath=Path.Combine(root,"table-narrow.docx"); DocxStore.Save(narrowPath,narrowDoc); window.LoadDocument(narrowPath);
+        void InTable() => window.Editor.CaretPosition=window.Editor.Document.Blocks.OfType<Table>().Single().RowGroups[0].Rows[0].Cells[0].Blocks.FirstBlock.ContentStart;
+        InTable(); window.FitTableToBody();
+        var widened=Table(DocumentBridge.FromFlow(window.Editor.Document));
+        Require(Math.Abs(widened.ColumnWidths.Sum()-body)<.001 && widened.ColumnWidths.All(w=>w>=18),"Fit-to-body did not fill the text column");
+        window.Editor.Undo(); Require(Math.Abs(Table(DocumentBridge.FromFlow(window.Editor.Document)).ColumnWidths.Sum()-432)<.001,"Undo did not restore the narrow table");
+        InTable(); window.AlignTable(TableAlignment.Center);
+        var centered=Table(DocumentBridge.FromFlow(window.Editor.Document));
+        Require(centered.Alignment==TableAlignment.Center && Math.Abs(centered.ColumnWidths.Sum()-432)<.001,"Center command changed the narrow table width");
+        var centeredPath=Path.Combine(root,"table-centered.docx"); window.SaveDocument(centeredPath);
+        Require(DocxStore.Load(centeredPath).Blocks.OfType<DocumentTable>().Single().Alignment==TableAlignment.Center,"Centered table alignment was lost on reload");
+        var placed=DocumentBridge.ToFlow(DocxStore.Load(centeredPath)).Blocks.OfType<Table>().Single();
+        double slack=body*4/3-432*4/3.0;
+        Require(placed.Margin.Left>1 && Math.Abs(placed.Margin.Left-slack/2)<.6,"Centered narrow table was not placed in the body column");
+        results.Add("PASS: fit-to-body fills the text column, and centering a narrower table survives DOCX reload and print layout");
         return results;
     }
 }

@@ -255,7 +255,7 @@
       <Border.Effect><DropShadowEffect Color="{DynamicResource Color6C7D99}" BlurRadius="22" ShadowDepth="3" Opacity="0.16"/></Border.Effect>
       <local:PagedEditorPresenter x:Name="PagePresenter"><Grid>
        <AdornerDecorator>
-       <RichTextBox x:Name="Editor" Foreground="Black" CaretBrush="Black" Padding="68,64,68,72" MinHeight="0" BorderThickness="0" Background="Transparent" Loaded="EditorLoaded"
+       <RichTextBox x:Name="Editor" Foreground="Black" CaretBrush="Black" Padding="68,64,68,72" MinHeight="0" BorderThickness="0" Background="Transparent" Loaded="EditorLoaded" ContextMenuOpening="EditorContextMenuOpening"
         FontFamily="Microsoft YaHei" FontSize="18" AcceptsTab="True" AcceptsReturn="True" IsDocumentEnabled="True" IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
         TextChanged="EditorChanged" SelectionChanged="EditorSelectionChanged" AutomationProperties.Name="文档正文"/>
        </AdornerDecorator>
@@ -322,6 +322,11 @@
           <MenuItem Header="删除当前行" Tag="{x:Static local:TableEdit.DeleteRow}" Click="TableEditClick"/>
           <MenuItem Header="删除当前列" Tag="{x:Static local:TableEdit.DeleteColumn}" Click="TableEditClick"/>
           <MenuItem Header="删除整个表格" Tag="{x:Static local:TableEdit.DeleteTable}" Click="TableEditClick"/>
+          <Separator/>
+          <MenuItem Header="表格与正文同宽" Tag="fit" Click="FitTableClick"/>
+          <MenuItem Header="表格左对齐" Tag="{x:Static local:TableAlignment.Left}" Click="TableAlignClick"/>
+          <MenuItem Header="表格居中" Tag="{x:Static local:TableAlignment.Center}" Click="TableAlignClick"/>
+          <MenuItem Header="表格右对齐" Tag="{x:Static local:TableAlignment.Right}" Click="TableAlignClick"/>
          </ContextMenu>
         </Button.ContextMenu>
        </Button></StackPanel>

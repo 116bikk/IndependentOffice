@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 
 namespace IndependentOffice.Writer;
 
@@ -105,6 +106,8 @@ public partial class MainWindow
             PaperSizeChoice.Text = PaperSizeChoice.SelectedItem is PaperPreset preset ? preset.Label : "自定义纸张";
             PaperDirectionChoice.SelectedIndex = landscape ? 1 : 0;
             PaperDimensions.Text = $"{page.WidthTwips * 25.4 / 1440:0.#} × {page.HeightTwips * 25.4 / 1440:0.#} mm";
+            double body = TableBridge.BodyWidthPoints(page);
+            foreach (var table in Editor.Document.Blocks.OfType<Table>()) TableBridge.Place(table, body);
         }
         finally { updatingPage = false; }
     }

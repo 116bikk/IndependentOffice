@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json.Serialization;
 namespace IndependentOffice.Writer;
 public enum ParagraphAlignment { Left, Center, Right, Justify }
+public enum TableAlignment { Left, Center, Right }
 public enum ListKind { None, Bullet, Decimal }
 public record InlinePicture(string Base64, string ContentType, double WidthPoints, double HeightPoints, string AltText = "");
 public record TextSegment(string Text, bool Bold, bool Italic = false, bool Underline = false,
@@ -21,7 +22,7 @@ public record DocumentCell(List<TextParagraph> Paragraphs, int ColumnSpan = 1);
 public record DocumentRow(List<DocumentCell> Cells);
 public record TableAppearance(double BorderPoints = .5, string BorderColor = "A8B3C4",
     double PaddingTop = 4, double PaddingRight = 4, double PaddingBottom = 4, double PaddingLeft = 4);
-public record DocumentTable(List<double> ColumnWidths, List<DocumentRow> Rows, TableAppearance? Appearance = null) : DocumentBlock;
+public record DocumentTable(List<double> ColumnWidths, List<DocumentRow> Rows, TableAppearance? Appearance = null, TableAlignment Alignment = TableAlignment.Left) : DocumentBlock;
 public record TextDocument
 {
     public PageLayout Page { get; init; } = PageLayout.Default;

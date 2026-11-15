@@ -143,6 +143,19 @@ internal static class TableEditingChecks
         bool blocked=false; try{w.EditTable(TableEdit.ColumnAfter);}catch(NotSupportedException){blocked=true;}
         Require(blocked,"Column insert on a horizontal span was accepted"); Equal(spannedDoc,Capture(w));
         results.Add("PASS: horizontal span keeps its merged cell when a neighboring row is deleted or inserted, and the caret stays in that cell");
+        w.LoadDocument(basePath); Locate(w,0,0);
+        var selectedCell=Flow(w).RowGroups[0].Rows[0].Cells[0];
+        w.Editor.Selection.Select(selectedCell.ContentStart, selectedCell.ContentEnd);
+        var menu=w.CreateTableContextMenu();
+        var headers=menu.Items.OfType<MenuItem>().Select(i=>i.Header as string).ToList();
+        Require(headers.Contains("在上方插入行") && headers.Contains("在下方插入行") && headers.Contains("删除当前行"),"Table context menu is missing row commands");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="在下方插入行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+1 && MainWindow.CellAt(w.Editor.CaretPosition)!=null,"Context insert-below did not add a row from a cell selection");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="在上方插入行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+2,"Context insert-above did not add a row");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="删除当前行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+1 && MainWindow.CellAt(w.Editor.CaretPosition)!=null,"Context delete-row removed the table or left the caret outside a cell");
+        results.Add("PASS: table right-click commands insert a row above, insert a row below, and delete the current row");
         // Build expected contents without calling the production structural edit.
         var original=Model(initial);var expectedRows=new List<DocumentRow>{new(original.Rows[0].Cells.ToList()),new(new(){new(new(){new(ParagraphAlignment.Left,new())}),new(new(){new(ParagraphAlignment.Left,new())})}),new(original.Rows[1].Cells.ToList())};
         var expectedTable=new DocumentTable(original.ColumnWidths.ToList(),expectedRows);

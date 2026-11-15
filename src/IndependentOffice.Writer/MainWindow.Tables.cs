@@ -17,7 +17,8 @@ public partial class MainWindow
     }
     internal void InsertTable(int rows, int columns)
     {
-        var table = TableBridge.ToFlow(TableBridge.Create(rows, columns));
+        var width = TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document));
+        var table = TableBridge.ToFlow(TableBridge.Create(rows, columns, width), width);
         var paragraph = Editor.Selection.Start.Paragraph;
         if (!Editor.Selection.IsEmpty || paragraph?.Parent is not FlowDocument)
             throw new InvalidOperationException("请将光标放在表格和列表外的普通段落中，再插入表格。");

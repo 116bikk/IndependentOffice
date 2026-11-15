@@ -108,7 +108,8 @@ public partial class MainWindow
             {
                 var model = TableBridge.FromFlow(target.Table!);
                 var width = model.ColumnWidths[target.Column] + (point.X-resizeOrigin.X)*.75;
-                var max = target.Column<model.ColumnWidths.Count-1 ? model.ColumnWidths[target.Column]+model.ColumnWidths[target.Column+1]-18 : 432-model.ColumnWidths.Sum()+model.ColumnWidths[target.Column];
+                var cap = Math.Min(TableBridge.MaxWidthPoints, TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document)));
+                var max = target.Column<model.ColumnWidths.Count-1 ? model.ColumnWidths[target.Column]+model.ColumnWidths[target.Column+1]-18 : cap-model.ColumnWidths.Sum()+model.ColumnWidths[target.Column];
                 resizeValue = Math.Round(Math.Clamp(width,18,Math.Max(18,max))*20)/20;
                 var boundary = target.Bounds.Left + (model.ColumnWidths.Take(target.Column).Sum()+resizeValue)*4/3;
                 var preview = target.Bounds;
@@ -162,7 +163,7 @@ public partial class MainWindow
         if (column<widths.Count-1) widths[column+1]=Math.Round((widths[column+1]-difference)*20)/20;
         var candidate=model with { ColumnWidths=widths }; TableBridge.Validate(candidate);
         if (candidate.ColumnWidths.SequenceEqual(model.ColumnWidths)) return;
-        var replacement=TableBridge.ToFlow(candidate);
+        var replacement=TableBridge.ToFlow(candidate, TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document)));
         Editor.BeginChange();
         try { Editor.Document.Blocks.InsertBefore(table,replacement); Editor.Document.Blocks.Remove(table);
             Editor.CaretPosition=replacement.RowGroups[0].Rows[0].Cells[column].Blocks.FirstBlock.ContentStart; }

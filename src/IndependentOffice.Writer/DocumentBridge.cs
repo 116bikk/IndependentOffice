@@ -140,7 +140,7 @@ public static class DocumentBridge
         int currentId = 0;
         foreach (var block in document.Blocks)
         {
-            if (block is DocumentTable table) { flow.Blocks.Add(TableBridge.ToFlow(table)); currentList = null; currentId = 0; continue; }
+            if (block is DocumentTable table) { flow.Blocks.Add(TableBridge.ToFlow(table, TableBridge.BodyWidthPoints(document.Page))); currentList = null; currentId = 0; continue; }
             var para = (TextParagraph)block;
             var p = new Paragraph { BreakPageBefore=para.PageBreakBefore, Margin = new Thickness(para.LeftIndent * 4 / 3, para.SpaceBefore * 4 / 3,
                     para.RightIndent * 4 / 3, para.SpaceAfter * 4 / 3), TextIndent = para.FirstLineIndent * 4 / 3,
