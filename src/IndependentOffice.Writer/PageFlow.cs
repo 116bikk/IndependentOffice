@@ -97,7 +97,19 @@ internal static class PageSlicePlanner
                 if (rect.IsEmpty) rect = positioned.GetCharacterRect(LogicalDirection.Backward);
             }
             if (rect.IsEmpty || !double.IsFinite(rect.Top)) return null;
-            double y = Snap(rect.Top, lines);
+            // A print page pointer at the end of a line still reports that line's top.
+            // Using the top pulls the line onto the next sheet. Step forward only when
+            // no characters remain on this line, so a real line-start break stays put.
+            double y = rect.Top;
+            var nextLine = positioned.GetLineStartPosition(1);
+            var lineLimit = nextLine ?? live.ContentEnd;
+            if (!HasTextBefore(positioned, lineLimit))
+            {
+                var nextRect = nextLine == null ? Rect.Empty : nextLine.GetCharacterRect(LogicalDirection.Forward);
+                if (nextLine != null && !nextRect.IsEmpty && nextRect.Top > y + .5) y = nextRect.Top;
+                else if (rect.Bottom > y + .5) y = rect.Bottom;
+            }
+            else y = Snap(y, lines);
             if (y < starts[^1] - .5) return null;
             if (y <= starts[^1] + .5) return null;
             starts.Add(y);
@@ -122,10 +134,14 @@ internal static class PageSlicePlanner
             double y = result[i].End;
             int row = rows.FindIndex(item => y > item.Top + .5 && y < item.Bottom - .5);
             if (row < 0) continue;
-            double top = rows[row].Top;
-            if (top <= result[i].Start + .5 || top >= result[i + 1].End - .5) continue;
-            result[i] = (result[i].Start, top);
-            result[i + 1] = (top, result[i + 1].End);
+            var item = rows[row];
+            // A cut inside a row that still ends inside this sheet belongs after the row.
+            // Moving it to the row top drops a whole row that print already kept.
+            bool fits = item.Bottom <= result[i].Start + height + .5;
+            double edge = fits ? item.Bottom : item.Top;
+            if (edge <= result[i].Start + .5 || edge >= result[i + 1].End - .5) continue;
+            result[i] = (result[i].Start, edge);
+            result[i + 1] = (edge, result[i + 1].End);
         }
         return result;
     }
@@ -186,6 +202,20 @@ internal static class PageSlicePlanner
             }
         }
         return pages.Select(page => page.ToString()).ToList();
+    }
+
+    private static bool HasTextBefore(TextPointer start, TextPointer end)
+    {
+        var cursor = start;
+        while (cursor != null && cursor.CompareTo(end) < 0)
+        {
+            if (cursor.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text &&
+                cursor.GetTextInRun(LogicalDirection.Forward).Length > 0) return true;
+            var next = cursor.GetNextContextPosition(LogicalDirection.Forward);
+            if (next == null || next.CompareTo(cursor) <= 0) break;
+            cursor = next;
+        }
+        return false;
     }
 
     private static double Snap(double y, IReadOnlyList<PageFragment> lines)

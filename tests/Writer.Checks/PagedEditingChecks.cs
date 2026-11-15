@@ -148,8 +148,10 @@ internal static class PagedEditingChecks
         Expect("tall after text", 0, 100, new[]{new PageFragment(0,30,0,false), new PageFragment(40,240,4,false)}, 0, 40, 140, 240);
         Expect("break before", 0, 100, new[]{new PageFragment(0,30,0,false), new PageFragment(40,60,0,true)}, 0, 40, 60);
         Expect("empty", 64, 100, Array.Empty<PageFragment>(), 64, 65);
-        var kept=PageSlicePlanner.KeepRows(new[]{(0d,50d),(50d,100d)}, new[]{new PageFragment(40,60,1,false), new PageFragment(60,80,1,false)}, 100);
-        if(kept.Count!=2 || Math.Abs(kept[0].End-40)>.001 || Math.Abs(kept[1].Start-40)>.001)throw new Exception("KeepRows did not move a cut out of a fitting row");
+        var kept=PageSlicePlanner.KeepRows(new[]{(0d,50d),(50d,120d)}, new[]{new PageFragment(40,60,1,false), new PageFragment(60,80,1,false)}, 100);
+        if(kept.Count!=2 || Math.Abs(kept[0].End-80)>.001 || Math.Abs(kept[1].Start-80)>.001)throw new Exception("KeepRows moved a row that still fits onto the next page");
+        var pushed=PageSlicePlanner.KeepRows(new[]{(0d,70d),(70d,220d)}, new[]{new PageFragment(60,90,1,false), new PageFragment(90,150,1,false)}, 100);
+        if(pushed.Count!=2 || Math.Abs(pushed[0].End-60)>.001 || Math.Abs(pushed[1].Start-60)>.001)throw new Exception("KeepRows left a cut inside a row that does not fit");
         var tall=PageSlicePlanner.KeepRows(new[]{(0d,50d),(50d,220d)}, new[]{new PageFragment(10,200,2,false)}, 100);
         if(Math.Abs(tall[0].End-50)>.001)throw new Exception("KeepRows moved a cut inside an oversized row");
         var flow=DocumentBridge.ToFlow(TextDocument.FromBlocks(new DocumentBlock[]{
