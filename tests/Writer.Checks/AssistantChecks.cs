@@ -132,14 +132,31 @@ internal static class AssistantChecks
         var offline=AiService.ReplyAsync(settings,new[]{new AiMessage("user","普通润色")},false,"普通润色",CancellationToken.None,offlineModel,noWeb).GetAwaiter().GetResult();
         Require(blockedWeb==0 && offline.Sources.Count==0 && offline.Text=="离线回答","Turning web lookup off still contacted the web");
         results.Add("PASS: web lookup off does not fetch or search before the model reply");
-        int failedModel=0;
-        using var failingWeb=new HttpClient(new Handler((_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway){Content=new StringContent("down")})));
-        using var unusedModel=new HttpClient(new Handler((_,_)=>{failedModel++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));}));
-        bool surfaced=false;
-        try{AiService.ReplyAsync(settings,new[]{new AiMessage("user","今天的新闻")},true,"今天的新闻",CancellationToken.None,unusedModel,failingWeb).GetAwaiter().GetResult();}
-        catch(InvalidDataException ex){surfaced=ex.Message.Contains("联网检索失败") && ex.Message.Contains("没有把提问发给模型");}
-        Require(surfaced && failedModel==0,"A failed web lookup was hidden or still called the model");
-        results.Add("PASS: a failed web lookup is reported and does not pretend the model searched");
+        int failedModel=0; string? failedBody=null; var failedHosts=new List<string>();
+        using var failingWeb=new HttpClient(new Handler((request,_)=>{
+            Require(request.Headers.Authorization==null && request.RequestUri!.Scheme=="https","Failed lookup attached a key or left HTTPS");
+            failedHosts.Add(request.RequestUri.Host);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway){Content=new StringContent("down")});
+        }));
+        using var fallbackModel=new HttpClient(new Handler(async(request,c)=>{
+            failedModel++;
+            failedBody=await request.Content!.ReadAsStringAsync(c);
+            Require(request.RequestUri==new Uri(settings.Endpoint) && request.Headers.Authorization?.Parameter==settings.ApiKey,"Fallback model call lost its endpoint or key");
+            return new(HttpStatusCode.OK){Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"未检索到网页，直接回答。\"}}]}",Encoding.UTF8,"application/json")};
+        }));
+        var failed=AiService.ReplyAsync(settings,new[]{new AiMessage("user","今天的新闻")},true,"今天的新闻",CancellationToken.None,fallbackModel,failingWeb).GetAwaiter().GetResult();
+        using var failedJson=JsonDocument.Parse(failedBody ?? "{}");
+        var failedContent=failedJson.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()??"";
+        Require(failedModel==1 && failedHosts.Any(h=>h.Contains("duckduckgo")) && failedHosts.Any(h=>h.Contains("bing")) && failed.Sources.Count==0 && failed.Text=="未检索到网页，直接回答。" && failed.WebNotice!=null && failed.WebNotice.Contains("已直接询问模型") && !failed.WebNotice.Contains("没有把提问发给模型") && failedContent=="今天的新闻" && !failedContent.Contains("公开网页摘录"),"A failed web lookup did not try another search or fall back to the original question");
+        int timedModel=0;
+        using var timingOut=new HttpClient(new Handler((_,_)=>throw new TaskCanceledException()));
+        using var timedModelClient=new HttpClient(new Handler((_,_)=>{
+            timedModel++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"超时后的模型回答。\"}}]}",Encoding.UTF8,"application/json")});
+        }));
+        var timed=AiService.ReplyAsync(settings,new[]{new AiMessage("user","今天的新闻")},true,"今天的新闻",CancellationToken.None,timedModelClient,timingOut).GetAwaiter().GetResult();
+        Require(timedModel==1 && timed.Sources.Count==0 && timed.Text=="超时后的模型回答。" && timed.WebNotice=="联网检索超时，已直接询问模型。","A timed-out lookup did not ask the model with an empty source list");
+        results.Add("PASS: a failed or timed-out web lookup still asks the model once, keeps sources empty, and says the question was sent");
         a.ChatHistoryDirectory=Path.Combine(root,"web-chat"); a.BeginNewChat();
         a.CompleteChatExchange("今天的公开新闻","今天的公开新闻","根据公开网页，事实已核对。",reply.Sources.ToList());
         var shown=new List<string>();
@@ -150,7 +167,10 @@ internal static class AssistantChecks
         }
         Walk(a.AiMessages);
         Require(shown.Any(t=>t.Contains("https://example.com/news")) && !Capture(a).Contains("example.com"),"Sidebar hid the source or wrote it into the document");
-        results.Add("PASS: sidebar shows web sources without inserting them into the document");
+        a.CompleteChatExchange("今天的新闻","今天的新闻","未检索到网页，直接回答。",null,"联网检索超时，已直接询问模型。");
+        shown.Clear(); Walk(a.AiMessages);
+        Require(shown.Any(t=>t.Contains("联网检索超时，已直接询问模型。")) && a.AiStatus.Text.Contains("联网检索超时，已直接询问模型。") && !Capture(a).Contains("联网检索超时"),"Sidebar hid the lookup notice or wrote it into the document");
+        results.Add("PASS: sidebar shows web sources and a failed-lookup notice without inserting either into the document");
         return results;
     }
 }

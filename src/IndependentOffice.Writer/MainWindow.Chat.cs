@@ -61,13 +61,14 @@ public partial class MainWindow
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or InvalidDataException)
         {HistoryStatus.Text="这条历史暂时无法读取，当前会话未改变。";return false;}
     }
-    internal void CompleteChatExchange(string prompt,string displayPrompt,string reply,IReadOnlyList<WebSource>? sources=null)
+    internal void CompleteChatExchange(string prompt,string displayPrompt,string reply,IReadOnlyList<WebSource>? sources=null,string? webNotice=null)
     {
         bool follow=AiScroll.ScrollableHeight-AiScroll.VerticalOffset<64;
         RemovePendingChat(); var now=DateTimeOffset.UtcNow;
         var listed=sources is {Count:>0}?sources.ToList():null;
         var turns=chat.Turns.ToList();turns.Add(new("user",prompt,displayPrompt,now));turns.Add(new("assistant",reply,reply,now,listed));
-        var candidate=chat with {Turns=turns}; string status=listed==null?"回复已就绪，确认后可插入正文。":"回复已就绪，下方列出来源。插入正文不会自动附上这份来源列表。";
+        var candidate=chat with {Turns=turns};
+        string status=!string.IsNullOrWhiteSpace(webNotice)?webNotice:listed==null?"回复已就绪，确认后可插入正文。":"回复已就绪，下方列出来源。插入正文不会自动附上这份来源列表。";
         try
         {
             try {chat=ChatStore.Save(candidate);}
@@ -79,6 +80,11 @@ public partial class MainWindow
         {chat=candidate;chatNeedsSave=true;status="回复已就绪，但历史暂时无法保存；请保留当前窗口并稍后重试。";}
         AiWelcome.Visibility=Visibility.Collapsed;
         AiMessages.Children.Add(CreateChatBubble(turns[^2]));AiMessages.Children.Add(CreateChatBubble(turns[^1]));
+        if(!string.IsNullOrWhiteSpace(webNotice))
+        {
+            var note=new TextBlock {Text=webNotice,TextWrapping=TextWrapping.Wrap,FontSize=12,Margin=new Thickness(4,0,8,12)};
+            note.SetResourceReference(ForegroundProperty,"Muted");AiMessages.Children.Add(note);
+        }
         ConversationTitle.Text=chat.Title;ConversationTitle.ToolTip=chat.Title;AiStatus.Text=status;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
             if(follow)AiScroll.ScrollToEnd();else AiLatest.Visibility=Visibility.Visible;

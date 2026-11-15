@@ -57,7 +57,7 @@ public partial class MainWindow
             var settings = AiSettingsStore.Load(AiSettingsStore.DefaultPath);
             var reply = await AiService.ReplyAsync(settings,pending,online,typed,cancellation.Token);
             if (cancellation.IsCancellationRequested) return;
-            CompleteChatExchange(prompt,typed,reply.Text,reply.Sources); AiPrompt.Clear();
+            CompleteChatExchange(prompt,typed,reply.Text,reply.Sources,reply.WebNotice); AiPrompt.Clear();
         }
         catch (OperationCanceledException) { AiStatus.Text="生成已停止或超时，正文未修改，可重新发送。"; }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException or ArgumentException or System.Security.Cryptography.CryptographicException or FormatException or System.Text.Json.JsonException)

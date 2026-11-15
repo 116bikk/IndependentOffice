@@ -49,7 +49,7 @@ internal static class AiSettingsStore
     }
 }
 internal sealed record AiMessage(string role, string content);
-internal readonly record struct AiReply(string Text, IReadOnlyList<WebSource> Sources);
+internal readonly record struct AiReply(string Text, IReadOnlyList<WebSource> Sources, string? WebNotice = null);
 internal static class AiService
 {
     // No automatic redirects: a server must not redirect the configured credential to another endpoint.
@@ -59,14 +59,21 @@ internal static class AiService
     {
         var prepared = messages.ToList();
         IReadOnlyList<WebSource> sources = Array.Empty<WebSource>();
+        string? notice = null;
         if (online)
         {
+            cancellation.ThrowIfCancellationRequested();
             var lookup = await WebLookup.LookupAsync(webQuestion, cancellation, webClient);
-            sources = lookup.Sources;
-            var last = prepared[^1];
-            prepared[^1] = last with { content = last.content + "\n\n" + lookup.ForModel };
+            if (lookup.Sources.Count > 0 && lookup.ForModel.Length > 0)
+            {
+                sources = lookup.Sources;
+                var last = prepared[^1];
+                prepared[^1] = last with { content = last.content + "\n\n" + lookup.ForModel };
+            }
+            notice = lookup.Notice;
         }
-        return new(await CompleteAsync(settings, prepared, cancellation, modelClient), sources);
+        cancellation.ThrowIfCancellationRequested();
+        return new(await CompleteAsync(settings, prepared, cancellation, modelClient), sources, notice);
     }
     internal static async Task<string> CompleteAsync(AiSettings settings, IReadOnlyList<AiMessage> messages, CancellationToken cancellation, HttpClient? client = null)
     {
