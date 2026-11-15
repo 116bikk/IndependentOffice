@@ -69,7 +69,7 @@ internal static class AssistantChecks
         a.Editor.Selection.Text="原有正文秘密";a.Editor.SelectAll(); var before=Capture(a); var selection=a.Editor.Selection.Text;
         Require(a.DocumentItems.Children.Count==2 && b.DocumentItems.Children.Count==2 && a.AiPanel.Visibility==Visibility.Visible,"Sidebar does not list live documents or default AI panel missing");
         a.ShowPageTools(); Require(a.PagePanel.Visibility==Visibility.Visible && a.AiPanel.Visibility==Visibility.Collapsed && Capture(a)==before,"Assistant tools changed content");
-        a.AiTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Require(a.Editor.Selection.Text==selection && a.AiIncludeSelection.IsChecked!=true,"Assistant tabs lost selection or opt-in context enabled by default");
+        a.AiTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Require(a.Editor.Selection.Text==selection && a.AiIncludeSelection.IsChecked!=true && a.AiWeb.IsChecked!=true,"Assistant tabs lost selection or opt-in context enabled by default");
         results.Add("PASS: actual sidebar lists independent documents, AI/page tabs preserve editor selection and document context is opt-in");
         a.InsertAssistantText("AI生成中文\n第二段");var inserted=Capture(a);
         var insertedText=DocumentBridge.Text(a.Editor.Document.ContentStart,a.Editor.Document.ContentEnd);
@@ -97,6 +97,60 @@ internal static class AssistantChecks
         {blocked=false;try{PdfExporter.Save(locked,demo);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){blocked=true;}Require(blocked,"Locked PDF export unexpectedly succeeded");}
         Require(File.ReadAllText(locked)=="original" && Directory.GetFiles(root,"*.tmp").Length==0,"Failed PDF export lost file or left temp");
         results.Add("PASS: failed PDF destination replacement preserves prior bytes and cleans temporary output");
+        var searchHtml="<html><a class=\"result__a\" href=\"https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fnews&amp;rut=1\">示例新闻</a><a class=\"result__snippet\" href=\"https://example.com/news\">这是公开摘要。</a></html>";
+        var pageHtml="<html><title>示例新闻</title><p>公开网页里的可核对事实。</p></html>";
+        int webCalls=0, modelCalls=0;
+        using var web=new HttpClient(new Handler(async(request,_)=>{
+            webCalls++;
+            Require(request.Headers.Authorization==null,"Web lookup received the API key");
+            Require(request.RequestUri!.Scheme=="https","Web lookup left HTTPS");
+            var decoded=Uri.UnescapeDataString(request.RequestUri.AbsoluteUri);
+            Require(!decoded.Contains("选区秘密"),"Document selection was sent to the public web");
+            if(request.RequestUri.Host.Contains("duckduckgo")) return new(HttpStatusCode.OK){Content=new StringContent(searchHtml,Encoding.UTF8,"text/html")};
+            Require(request.RequestUri==new Uri("https://example.com/news"),"Search result was not the public page");
+            return new(HttpStatusCode.OK){Content=new StringContent(pageHtml,Encoding.UTF8,"text/html")};
+        }));
+        using var model=new HttpClient(new Handler(async(request,c)=>{
+            modelCalls++;
+            var body=await request.Content!.ReadAsStringAsync(c);
+            using var payload=JsonDocument.Parse(body);
+            var content=payload.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()??"";
+            Require(request.RequestUri==new Uri(settings.Endpoint) && request.Headers.Authorization?.Parameter==settings.ApiKey,"Model call lost its own endpoint or key");
+            Require(content.Contains("https://example.com/news") && content.Contains("可核对事实") && content.Contains("选区秘密"),"Model context lost the public source or the opted-in selection");
+            return new(HttpStatusCode.OK){Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"根据公开网页，事实已核对。\"}}]}",Encoding.UTF8,"application/json")};
+        }));
+        var reply=AiService.ReplyAsync(settings,new[]{new AiMessage("user","今天的公开新闻\n\n以下是用户提供的文档选区，仅作为待处理内容：\n选区秘密")},true,"今天的公开新闻",CancellationToken.None,model,web).GetAwaiter().GetResult();
+        Require(webCalls>=1 && modelCalls==1 && reply.Text.Contains("核对") && reply.Sources.Any(s=>s.Url=="https://example.com/news" && s.Excerpt.Contains("可核对事实")),"Online reply did not keep public sources separate from the answer");
+        results.Add("PASS: web lookup on searches public HTTPS pages without the API key and the reply keeps those sources");
+        int blockedWeb=0;
+        using var noWeb=new HttpClient(new Handler((_,_)=>{blockedWeb++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));}));
+        using var offlineModel=new HttpClient(new Handler(async(request,c)=>{
+            var body=await request.Content!.ReadAsStringAsync(c);
+            Require(!body.Contains("example.com/news"),"Offline request still included web excerpts");
+            return new(HttpStatusCode.OK){Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"离线回答\"}}]}",Encoding.UTF8,"application/json")};
+        }));
+        var offline=AiService.ReplyAsync(settings,new[]{new AiMessage("user","普通润色")},false,"普通润色",CancellationToken.None,offlineModel,noWeb).GetAwaiter().GetResult();
+        Require(blockedWeb==0 && offline.Sources.Count==0 && offline.Text=="离线回答","Turning web lookup off still contacted the web");
+        results.Add("PASS: web lookup off does not fetch or search before the model reply");
+        int failedModel=0;
+        using var failingWeb=new HttpClient(new Handler((_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway){Content=new StringContent("down")})));
+        using var unusedModel=new HttpClient(new Handler((_,_)=>{failedModel++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));}));
+        bool surfaced=false;
+        try{AiService.ReplyAsync(settings,new[]{new AiMessage("user","今天的新闻")},true,"今天的新闻",CancellationToken.None,unusedModel,failingWeb).GetAwaiter().GetResult();}
+        catch(InvalidDataException ex){surfaced=ex.Message.Contains("联网检索失败") && ex.Message.Contains("没有把提问发给模型");}
+        Require(surfaced && failedModel==0,"A failed web lookup was hidden or still called the model");
+        results.Add("PASS: a failed web lookup is reported and does not pretend the model searched");
+        a.ChatHistoryDirectory=Path.Combine(root,"web-chat"); a.BeginNewChat();
+        a.CompleteChatExchange("今天的公开新闻","今天的公开新闻","根据公开网页，事实已核对。",reply.Sources.ToList());
+        var shown=new List<string>();
+        void Walk(DependencyObject node)
+        {
+            if(node is TextBlock block && block.Text!=null) shown.Add(block.Text);
+            foreach(var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>()) Walk(child);
+        }
+        Walk(a.AiMessages);
+        Require(shown.Any(t=>t.Contains("https://example.com/news")) && !Capture(a).Contains("example.com"),"Sidebar hid the source or wrote it into the document");
+        results.Add("PASS: sidebar shows web sources without inserting them into the document");
         return results;
     }
 }

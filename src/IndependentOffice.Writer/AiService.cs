@@ -48,10 +48,25 @@ internal static class AiSettingsStore
     }
 }
 internal sealed record AiMessage(string role, string content);
+internal readonly record struct AiReply(string Text, IReadOnlyList<WebSource> Sources);
 internal static class AiService
 {
     // No automatic redirects: a server must not redirect the configured credential to another endpoint.
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
+    // Web lookup uses a separate client. The bearer token is attached only to the chat endpoint below.
+    internal static async Task<AiReply> ReplyAsync(AiSettings settings, IReadOnlyList<AiMessage> messages, bool online, string webQuestion, CancellationToken cancellation, HttpClient? modelClient = null, HttpClient? webClient = null)
+    {
+        var prepared = messages.ToList();
+        IReadOnlyList<WebSource> sources = Array.Empty<WebSource>();
+        if (online)
+        {
+            var lookup = await WebLookup.LookupAsync(webQuestion, cancellation, webClient);
+            sources = lookup.Sources;
+            var last = prepared[^1];
+            prepared[^1] = last with { content = last.content + "\n\n" + lookup.ForModel };
+        }
+        return new(await CompleteAsync(settings, prepared, cancellation, modelClient), sources);
+    }
     internal static async Task<string> CompleteAsync(AiSettings settings, IReadOnlyList<AiMessage> messages, CancellationToken cancellation, HttpClient? client = null)
     {
         var uri = settings.Validate();

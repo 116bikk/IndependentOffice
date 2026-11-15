@@ -60,12 +60,13 @@ public partial class MainWindow
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or InvalidDataException)
         {HistoryStatus.Text="这条历史暂时无法读取，当前会话未改变。";return false;}
     }
-    internal void CompleteChatExchange(string prompt,string displayPrompt,string reply)
+    internal void CompleteChatExchange(string prompt,string displayPrompt,string reply,IReadOnlyList<WebSource>? sources=null)
     {
         bool follow=AiScroll.ScrollableHeight-AiScroll.VerticalOffset<64;
         RemovePendingChat(); var now=DateTimeOffset.UtcNow;
-        var turns=chat.Turns.ToList();turns.Add(new("user",prompt,displayPrompt,now));turns.Add(new("assistant",reply,reply,now));
-        var candidate=chat with {Turns=turns}; string status="回复已就绪，确认后可插入正文。";
+        var listed=sources is {Count:>0}?sources.ToList():null;
+        var turns=chat.Turns.ToList();turns.Add(new("user",prompt,displayPrompt,now));turns.Add(new("assistant",reply,reply,now,listed));
+        var candidate=chat with {Turns=turns}; string status=listed==null?"回复已就绪，确认后可插入正文。":"回复已就绪，下方列出来源。插入正文不会自动附上这份来源列表。";
         try
         {
             try {chat=ChatStore.Save(candidate);}
@@ -111,6 +112,12 @@ public partial class MainWindow
         body.Children.Add(text);
         if(user && turn.Text!=turn.DisplayText)
         {var context=new TextBlock {Text="附带了选区",FontSize=10,Margin=new Thickness(0,8,0,0),ToolTip="续聊会携带当时提供的选区；新对话可清除上下文。"};context.SetResourceReference(ForegroundProperty,"Muted");body.Children.Add(context);}
+        if(!user && turn.Sources is {Count:>0})
+        {
+            var sources=new TextBlock {Text="来源\n"+string.Join("\n",turn.Sources.Select(s=>$"{s.Title}\n{s.Url}")),TextWrapping=TextWrapping.Wrap,FontSize=11,Margin=new Thickness(0,8,0,0),
+                ToolTip="来源只显示在助手中。插入正文不会自动附上这份列表。"};
+            sources.SetResourceReference(ForegroundProperty,"Muted");body.Children.Add(sources);
+        }
         if(!user)
         {
             var actions=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,10,0,0)};

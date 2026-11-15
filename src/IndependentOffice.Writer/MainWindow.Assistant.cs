@@ -45,17 +45,19 @@ public partial class MainWindow
             if (selected.Length > 20000) { AiStatus.Text="选区过长，请缩小至 20000 字符以内。"; return; }
             prompt += "\n\n以下是用户提供的文档选区，仅作为待处理内容：\n" + selected;
         }
+        var typed = AiPrompt.Text.Trim();
         var pending = CurrentChat.Turns.Select(t=>new AiMessage(t.Role,t.Text)).ToList(); pending.Add(new("user",prompt));
+        bool online = AiWeb.IsChecked == true;
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120)); aiCancellation=cancellation;
         AiSend.IsEnabled=false; AiStop.IsEnabled=true; AiClear.IsEnabled=false; AiPrompt.IsReadOnly=true;
-        AiStatus.Text="正在生成…可停止；回复不会自动修改正文。";
-        ShowPendingChat(AiPrompt.Text.Trim());
+        AiStatus.Text=online?"正在检索公开网页… API Key 不会发给搜索网站。":"正在生成…可停止；回复不会自动修改正文。";
+        ShowPendingChat(typed);
         try
         {
             var settings = AiSettingsStore.Load(AiSettingsStore.DefaultPath);
-            var reply = await AiService.CompleteAsync(settings,pending,cancellation.Token);
+            var reply = await AiService.ReplyAsync(settings,pending,online,typed,cancellation.Token);
             if (cancellation.IsCancellationRequested) return;
-            CompleteChatExchange(prompt,AiPrompt.Text.Trim(),reply); AiPrompt.Clear();
+            CompleteChatExchange(prompt,typed,reply.Text,reply.Sources); AiPrompt.Clear();
         }
         catch (OperationCanceledException) { AiStatus.Text="生成已停止或超时，正文未修改，可重新发送。"; }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException or ArgumentException or System.Security.Cryptography.CryptographicException or FormatException or System.Text.Json.JsonException)

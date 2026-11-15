@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace IndependentOffice.Writer;
 
-internal sealed record ChatTurn(string Role, string Text, string DisplayText, DateTimeOffset CreatedUtc);
+internal sealed record ChatTurn(string Role, string Text, string DisplayText, DateTimeOffset CreatedUtc, List<WebSource>? Sources = null);
 internal sealed record ChatConversation(Guid Id, int Revision, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, List<ChatTurn> Turns)
 {
     internal static ChatConversation New() => new(Guid.NewGuid(),0,DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,new());
@@ -31,9 +31,12 @@ internal sealed class ChatHistoryStore(string directory)
     {
         if(c.Id==Guid.Empty || c.Revision<0 || c.Turns==null || c.Turns.Count is <2 or >42 || c.Turns.Count%2!=0 ||
             c.Turns.Select((t,i)=>t==null || t.Role!=(i%2==0?"user":"assistant") || t.Text==null || t.DisplayText==null ||
-                t.Text.Length is <1 or >100000 || t.DisplayText.Length>100000).Any(b=>b) || c.Turns.Sum(t=>t.Text.Length)>300000)
+                t.Text.Length is <1 or >100000 || t.DisplayText.Length>100000 || BadSources(t)).Any(b=>b) || c.Turns.Sum(t=>t.Text.Length)>300000)
             throw new InvalidDataException("会话记录格式无效。");
     }
+    private static bool BadSources(ChatTurn turn) => turn.Sources != null && (turn.Role != "assistant" || turn.Sources.Count is < 1 or > 6 ||
+        turn.Sources.Any(s => s == null || string.IsNullOrWhiteSpace(s.Title) || s.Title.Length > 200 || string.IsNullOrWhiteSpace(s.Url) ||
+            s.Url.Length > 500 || !s.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || s.Excerpt == null || s.Excerpt.Length > 2000));
     internal ChatConversation Load(Guid id)
     {
         var file=FileFor(id);
