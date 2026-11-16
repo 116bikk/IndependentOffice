@@ -346,6 +346,7 @@
      <DockPanel Margin="0,0,0,24">
       <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="CloseWorkspaceClick" Content="返回正文 ×"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="HibernateWorkspaceClick" Content="保留工作区并退出" ToolTip="加密保留所有文档与未保存编辑，下次启动恢复；不写入原文件" Margin="0,0,12,0"/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="ManageRecoveryBackupsClick" Content="恢复备份管理" ToolTip="查看、删除或清理本机恢复副本。已恢复备份可留到下次启动再选择，不覆盖当前文档" Margin="0,0,12,0"/>
       <StackPanel><TextBlock Text="文档工作区" FontSize="27" FontWeight="SemiBold"/><TextBlock Text="按任务分组，保留每份文档的编辑状态。Ctrl+Tab 快速切换。" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/></StackPanel>
      </DockPanel>
      <Grid Grid.Row="1">

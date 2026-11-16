@@ -53,7 +53,7 @@ internal static class RecoveryStore
     {
         skipped=0; var result=new List<(string,RecoverySnapshot)>();
         if(!Directory.Exists(root)) return result;
-        foreach(var file in Directory.EnumerateFiles(root,"*.session").OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
+        foreach(var file in Directory.EnumerateFiles(root,"*.session").Where(file=>!RecoveryBackups.IsArchivedName(Path.GetFileName(file))).OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
         {
             try {
                 using var lease=new FileStream(Path.ChangeExtension(file,"lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);

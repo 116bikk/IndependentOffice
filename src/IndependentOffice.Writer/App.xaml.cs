@@ -45,7 +45,7 @@ namespace IndependentOffice.Writer
             }
             catch(Exception) {MessageBox.Show("自动恢复暂未启用，请及时手动保存文档。已有恢复副本仍保留。","工作区恢复");}
             if(restoredFile!=null && workspace.Recovery!=null)
-                try {System.IO.File.Move(restoredFile,restoredFile+".restored-"+Guid.NewGuid().ToString("N"));}
+                try {RecoveryBackups.ArchiveRestored(restoredFile);}
                 catch(System.IO.IOException) { /* Keep the old backup if archival fails. */ }
                 catch(UnauthorizedAccessException) { /* The new checkpoint is already safe. */ }
             MainWindow = workspace.Documents[0].Window;

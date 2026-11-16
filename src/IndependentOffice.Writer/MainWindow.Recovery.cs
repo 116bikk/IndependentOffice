@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Linq;
 
@@ -24,5 +25,10 @@ public partial class MainWindow
             foreach(var document in workspace.Documents.ToArray()) document.Window.Close();
         }
         catch(System.Exception ex) { MessageBox.Show(this,"工作区未能保留，窗口继续打开。\n"+WorkspaceRecovery.SafeError(ex),"工作区恢复"); }
+    }
+    private void ManageRecoveryBackupsClick(object sender, RoutedEventArgs e)
+    {
+        try { RecoveryBackupWindow.Show(this, RecoveryStore.DefaultRoot, workspace?.Recovery?.FileName); }
+        catch (Exception) { MessageBox.Show(this, "恢复备份管理暂时无法打开，原副本已保留。", "恢复备份管理"); }
     }
 }
