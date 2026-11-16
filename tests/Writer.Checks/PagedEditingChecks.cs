@@ -1,5 +1,9 @@
+using System.IO.Compression;
+using System.Text;
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IndependentOffice.Writer;
 using DocumentPage = IndependentOffice.Writer.DocumentPage;
@@ -126,11 +130,12 @@ internal static class PagedEditingChecks
         if(window.PagePresenter.PageCount!=count)throw new Exception("Returning to portrait left stale page slices");
         editor.Document=DocumentBridge.Empty();editor.Selection.Text=string.Concat(Enumerable.Repeat("中文长段落自动换行测试。",1000));Pump(window);
         if(window.PagePresenter.PageCount<2 || editor.Document.Blocks.Count!=1)throw new Exception("Single long paragraph did not paginate");
-        ComplexObjects(window);
+        ComplexObjects(window, root);
         EmptyTableAtBreak(window);
         results.Add("PASS an empty table near a sheet edge keeps its border with the row");
         results.Add("PASS fitting table rows, images and formulas stay intact and match print page text");
         results.Add("PASS an image taller than the body continues on later editing sheets");
+        results.Add("PASS print preview and PDF continue that tall image onto later pages");
         editor.Document=DocumentBridge.Empty(); Pump(window); window.Close();
         results.Add("PASS live editing Enter creates fixed sheets and moves caret to last sheet");
         results.Add("PASS delete reflows sheets; undo/redo restore pagination");
@@ -212,7 +217,7 @@ internal static class PagedEditingChecks
         for(int i=slices.Count-1;i>=0;i--)if(y>=slices[i].Start-.5)return i;
         return 0;
     }
-    private static void ComplexObjects(MainWindow window)
+    private static void ComplexObjects(MainWindow window, string root)
     {
         var blocks=new List<DocumentBlock>();
         blocks.AddRange(Enumerable.Range(1,36).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"跨页对象前第{i}段。",false)},SpaceAfter:12)));
@@ -287,6 +292,100 @@ internal static class PagedEditingChecks
         if(window.PagePresenter.PageCount!=pages)throw new Exception("Undo did not restore tall-image sheets");
         if(!editor.Document.Blocks.OfType<Paragraph>().SelectMany(p=>p.Inlines.OfType<InlineUIContainer>()).Any())
             throw new Exception("Undo dropped the tall image");
+        var snapshot=System.Text.Json.JsonSerializer.Serialize(DocumentBridge.FromFlow(editor.Document));
+        bool canUndo=editor.CanUndo;
+        var preview=new PrintPreviewWindow(window, DocumentBridge.FromFlow(editor.Document));
+        try
+        {
+            if(preview.Pages.PageCount!=pages || preview.Pages.PageCount<2)
+                throw new Exception($"Print preview pages {preview.Pages.PageCount} != editor sheets {pages}");
+            AssertContinued(preview.Pages);
+        }
+        finally { preview.Close(); }
+        if(System.Text.Json.JsonSerializer.Serialize(DocumentBridge.FromFlow(editor.Document))!=snapshot || editor.CanUndo!=canUndo)
+            throw new Exception("Print preview changed the editor document or undo history");
+        var pdf=System.IO.Path.Combine(root, "tall-image.pdf");
+        int saved=PdfExporter.Save(pdf, DocumentBridge.FromFlow(editor.Document));
+        if(saved!=pages)throw new Exception($"PDF pages {saved} != editor sheets {pages}");
+        if(System.Text.Json.JsonSerializer.Serialize(DocumentBridge.FromFlow(editor.Document))!=snapshot)
+            throw new Exception("PDF export changed the editor document");
+        var images=PdfImages(pdf);
+        if(images.Count!=saved || images.Count<2 || !RgbHasBlue(images[1]))
+            throw new Exception("A later PDF page does not continue the tall image");
+    }
+    private static void AssertContinued(SlicePaginator pages)
+    {
+        var text=PageSlicePlanner.SliceText(pages.MeasuredDocument, pages.Slices);
+        int before=text.FindIndex(item=>item.Contains("超高图片之前"));
+        int after=text.FindIndex(item=>item.Contains("超高图片之后"));
+        if(before!=0 || after<1)throw new Exception($"Tall image text landed on pages {before+1} and {after+1}");
+        bool blue=false;
+        var glyphs=new List<string>();
+        for(int i=0;i<pages.PageCount;i++)
+        {
+            using var page=pages.GetPage(i);
+            if(page.Size!=pages.PageSize)throw new Exception("Slice page size is not the document paper");
+            glyphs.Add(string.Concat(PdfTextCollector.Collect(page.Visual).OrderBy(fragment=>fragment.Bounds.Top).ThenBy(fragment=>fragment.Bounds.Left).Select(fragment=>fragment.Text)));
+            if(i>0 && VisualHasBlue(page.Visual, page.Size)) blue=true;
+        }
+        if(!blue)throw new Exception("A later print page did not show the rest of the tall image");
+        if(glyphs.FindIndex(item=>item.Contains("超高图片之后"))<1 || glyphs[0].Contains("超高图片之后"))
+            throw new Exception("Searchable text lost 超高图片之后 on later pages");
+    }
+    private static bool VisualHasBlue(Visual visual, Size size)
+    {
+        int width=Math.Max(1,(int)Math.Ceiling(size.Width)), height=Math.Max(1,(int)Math.Ceiling(size.Height));
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var pixels=new byte[width*4*height];
+        bitmap.CopyPixels(pixels,width*4,0);
+        for(int i=0;i+3<pixels.Length;i+=4)
+            if(pixels[i]>80 && pixels[i+2]<90 && pixels[i+1]<160 && pixels[i+3]>200) return true;
+        return false;
+    }
+    private static bool RgbHasBlue(byte[] rgb)
+    {
+        for(int i=0;i+2<rgb.Length;i+=3)
+            if(rgb[i]<90 && rgb[i+1]<160 && rgb[i+2]>80 && rgb[i+2]>rgb[i]) return true;
+        return false;
+    }
+    private static List<byte[]> PdfImages(string path)
+    {
+        var pdf=System.IO.File.ReadAllBytes(path);
+        var marker=Encoding.ASCII.GetBytes("/Filter /FlateDecode");
+        var stream=Encoding.ASCII.GetBytes("stream\n");
+        var end=Encoding.ASCII.GetBytes("\nendstream");
+        var images=new List<byte[]>();
+        int from=0;
+        while(true)
+        {
+            int at=IndexOf(pdf,marker,from);
+            if(at<0)break;
+            int start=IndexOf(pdf,stream,at);
+            if(start<0)break;
+            start+=stream.Length;
+            int stop=IndexOf(pdf,end,start);
+            if(stop<0)break;
+            var raw=new byte[stop-start];
+            Buffer.BlockCopy(pdf,start,raw,0,raw.Length);
+            using var input=new System.IO.MemoryStream(raw);
+            using var zlib=new ZLibStream(input,CompressionMode.Decompress);
+            using var output=new System.IO.MemoryStream();
+            zlib.CopyTo(output);
+            images.Add(output.ToArray());
+            from=stop+end.Length;
+        }
+        return images;
+    }
+    private static int IndexOf(byte[] buffer, byte[] pattern, int start)
+    {
+        for(int i=start;i<=buffer.Length-pattern.Length;i++)
+        {
+            bool match=true;
+            for(int j=0;j<pattern.Length;j++) if(buffer[i+j]!=pattern[j]) { match=false; break; }
+            if(match)return i;
+        }
+        return -1;
     }
     private static void EmptyTableAtBreak(MainWindow window)
     {

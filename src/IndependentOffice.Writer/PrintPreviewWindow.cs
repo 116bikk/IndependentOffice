@@ -11,6 +11,8 @@ namespace IndependentOffice.Writer;
 internal sealed class PrintPreviewWindow : Window
 {
     internal FlowDocument PreviewDocument {get;}
+    internal SlicePaginator Pages {get;}
+    private readonly SlicePreviewView sheets;
     private bool printing;
     internal FlowDocumentPageViewer Viewer {get;}
     internal FlowDocument CreatePrintDocument()
@@ -22,9 +24,12 @@ internal sealed class PrintPreviewWindow : Window
     }
     internal void FitPage()
     {
-        if(Viewer.ActualWidth<=60 || Viewer.ActualHeight<=80)return;
-        Viewer.Zoom=Math.Clamp(100*Math.Min((Viewer.ActualWidth-60)/PreviewDocument.PageWidth,
-            (Viewer.ActualHeight-80)/PreviewDocument.PageHeight),Viewer.MinZoom,Viewer.MaxZoom);
+        double width=Viewer.ActualWidth, height=Viewer.ActualHeight;
+        if(width<=60 || height<=80) { width=sheets.ActualWidth; height=sheets.ActualHeight; }
+        if(width<=60 || height<=80)return;
+        var zoom=Math.Clamp(100*Math.Min((width-60)/PreviewDocument.PageWidth,
+            (height-80)/PreviewDocument.PageHeight),Viewer.MinZoom,Viewer.MaxZoom);
+        Viewer.Zoom=zoom; sheets.Zoom=zoom;
     }
     internal PrintPreviewWindow(Window owner,TextDocument model)
     {
@@ -44,9 +49,16 @@ internal sealed class PrintPreviewWindow : Window
         var fit=new Button {Content="适合整页",Margin=new Thickness(10,0,0,0),Padding=new Thickness(12,7,12,7)};
         toolbar.Children.Add(fit);
         toolbar.Children.Add(new TextBlock {Text="独立分页预览 · 打印时缩小适应可打印区域",Margin=new Thickness(16,0,0,0),VerticalAlignment=VerticalAlignment.Center});
-        Viewer=new FlowDocumentPageViewer {Document=PreviewDocument}; panel.Children.Add(Viewer);
+        // The page viewer stays attached so paper size and fit-page zoom keep their
+        // existing measurements. The sheets the user sees are the slice pages.
+        Viewer=new FlowDocumentPageViewer {Document=PreviewDocument, Visibility=Visibility.Collapsed, IsHitTestVisible=false};
+        panel.Children.Add(Viewer);
+        Pages=new SlicePaginator(CreatePrintDocument());
+        sheets=new SlicePreviewView(Pages);
+        panel.Children.Add(sheets);
         fit.Click+=(_,_)=>FitPage();
         Loaded+=(_,_)=>FitPage();
+        Closed+=(_,_)=>Pages.Dispose();
         print.Click+=(_,_)=>Print();
         CommandManager.AddPreviewExecutedHandler(this,(_,e)=> {if(e.Command==ApplicationCommands.Print){e.Handled=true; Print();}});
     }
@@ -58,7 +70,7 @@ internal sealed class PrintPreviewWindow : Window
             // The viewer may reformat its attached document for screen layout.
             // Print an independent finite document at the stored paper size.
             var printDocument=CreatePrintDocument();
-            var paginator=((IDocumentPaginatorSource)printDocument).DocumentPaginator; paginator.ComputePageCount();
+            using var paginator=new SlicePaginator(printDocument); paginator.ComputePageCount();
             var dialog=new PrintDialog {UserPageRangeEnabled=true,MinPage=1,MaxPage=(uint)paginator.PageCount,
                 PageRange=new PageRange(1,paginator.PageCount)};
             bool landscape=PreviewDocument.PageWidth>PreviewDocument.PageHeight;
@@ -84,5 +96,72 @@ internal sealed class PrintPreviewWindow : Window
         }
         catch(Exception) {MessageBox.Show(this,"打印未完成，请检查页码范围、打印机连接与纸张设置。","打印失败");}
         finally {printing=false;}
+    }
+}
+
+internal sealed class SlicePreviewView : DockPanel
+{
+    private readonly SlicePaginator paginator;
+    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly System.Windows.Shapes.Rectangle sheet = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 16, 0, 16) };
+    private readonly TextBlock label = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+    private System.Windows.Documents.DocumentPage? shown;
+    private int index;
+    private double zoom = 100;
+
+    internal double Zoom
+    {
+        get => zoom;
+        set { zoom = value; Show(); }
+    }
+
+    internal SlicePreviewView(SlicePaginator paginator)
+    {
+        this.paginator = paginator;
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 12), HorizontalAlignment = HorizontalAlignment.Center };
+        var previous = new Button { Content = "上一页", Padding = new Thickness(12, 6, 12, 6) };
+        var next = new Button { Content = "下一页", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(12, 6, 12, 6) };
+        previous.Click += (_, _) => Go(-1);
+        next.Click += (_, _) => Go(1);
+        bar.Children.Add(previous);
+        bar.Children.Add(next);
+        bar.Children.Add(label);
+        DockPanel.SetDock(bar, Dock.Bottom);
+        Children.Add(bar);
+        var host = new Grid();
+        host.Children.Add(sheet);
+        scroll.Content = host;
+        scroll.PreviewMouseWheel += (_, e) =>
+        {
+            if (scroll.ScrollableHeight > 1) return;
+            Go(e.Delta < 0 ? 1 : -1);
+            e.Handled = true;
+        };
+        Children.Add(scroll);
+        Loaded += (_, _) => Show();
+    }
+
+    private void Go(int delta)
+    {
+        paginator.ComputePageCount();
+        if (paginator.PageCount < 1) return;
+        index = Math.Clamp(index + delta, 0, paginator.PageCount - 1);
+        Show();
+    }
+
+    private void Show()
+    {
+        paginator.ComputePageCount();
+        if (paginator.PageCount < 1) return;
+        index = Math.Clamp(index, 0, paginator.PageCount - 1);
+        var next = paginator.GetPage(index);
+        double scale = Math.Max(.05, zoom / 100);
+        sheet.Width = paginator.PageSize.Width * scale;
+        sheet.Height = paginator.PageSize.Height * scale;
+        sheet.Fill = new VisualBrush(next.Visual) { Stretch = Stretch.Fill };
+        var previous = shown;
+        shown = next;
+        previous?.Dispose();
+        label.Text = $"{index + 1} / {paginator.PageCount}";
     }
 }

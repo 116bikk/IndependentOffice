@@ -12,17 +12,16 @@ using System.Windows.Media.Imaging;
 
 namespace IndependentOffice.Writer;
 
-// A self-contained appearance export. PDF pages contain losslessly compressed 192-DPI
-// raster images of WPF pagination; they do not provide searchable text or PDF/UA tags.
+// A self-contained appearance export. Each page is a 192-DPI raster of one slice,
+// plus a searchable text layer of the glyphs that belong to that slice.
 internal static class PdfExporter
 {
     internal static int Save(string destination, TextDocument document)
     {
         PageLayout.Validate(document.Page);
-        var flow=DocumentBridge.ToFlow(document);
-        PageFlow.Configure(flow, document.Page);
-        var paginator=((IDocumentPaginatorSource)flow).DocumentPaginator;
-        paginator.PageSize=new Size(flow.PageWidth,flow.PageHeight); paginator.ComputePageCount();
+        using var paginator=new SlicePaginator(document);
+        double pageWidth=document.Page.WidthDip, pageHeight=document.Page.HeightDip;
+        paginator.PageSize=new Size(pageWidth,pageHeight); paginator.ComputePageCount();
         int count=paginator.PageCount;
         if(count<1 || count>200) throw new InvalidDataException("PDF 首版支持最多 200 页，请分段导出。");
         var full=Path.GetFullPath(destination); var temp=full+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -37,7 +36,7 @@ internal static class PdfExporter
                 { offsets.Add(output.Position); Write($"{id} 0 obj\n<< {properties} /Length {bytes.Length} >>\nstream\n"); output.Write(bytes); Write("\nendstream\nendobj\n"); }
                 string Number(double n)=>n.ToString("0.#####",CultureInfo.InvariantCulture);
                 int fontId=3+count*3; var characters=new Dictionary<string,int>();
-                var w=Number(flow.PageWidth*0.75); var h=Number(flow.PageHeight*0.75);
+                var w=Number(pageWidth*0.75); var h=Number(pageHeight*0.75);
                 Write("%PDF-1.4\n% IndependentOffice\n");
                 Object(1,"<< /Type /Catalog /Pages 2 0 R >>");
                 var kids=new StringBuilder(); for(int i=0;i<count;i++) kids.Append($"{3+i*3} 0 R ");
@@ -46,7 +45,7 @@ internal static class PdfExporter
                 {
                     using var page=paginator.GetPage(i);
                     if(page==System.Windows.Documents.DocumentPage.Missing) throw new InvalidDataException("页面排版未完成，PDF 未生成。");
-                    int width=(int)Math.Ceiling(flow.PageWidth*2),height=(int)Math.Ceiling(flow.PageHeight*2);
+                    int width=(int)Math.Ceiling(pageWidth*2),height=(int)Math.Ceiling(pageHeight*2);
                     var bitmap=new RenderTargetBitmap(width,height,192,192,PixelFormats.Pbgra32); bitmap.Render(page.Visual);
                     var bgra=new byte[width*height*4]; bitmap.CopyPixels(bgra,width*4,0);
                     var rgb=new byte[width*height*3];
@@ -70,7 +69,7 @@ internal static class PdfExporter
                         var bounds=fragment.Bounds;
                         double size=Math.Max(1,bounds.Height*0.75);
                         double stretch=Math.Max(1,bounds.Width*0.75/Math.Max(1,length)/size*100);
-                        content.Append($"BT /TextFont {Number(size)} Tf 3 Tr {Number(stretch)} Tz 1 0 0 1 {Number(bounds.Left*0.75)} {Number((flow.PageHeight-bounds.Bottom)*0.75)} Tm <{codes}> Tj ET\n");
+                        content.Append($"BT /TextFont {Number(size)} Tf 3 Tr {Number(stretch)} Tz 1 0 0 1 {Number(bounds.Left*0.75)} {Number((pageHeight-bounds.Bottom)*0.75)} Tm <{codes}> Tj ET\n");
                     }
                     StreamObject(id+2,"",Encoding.ASCII.GetBytes(content.ToString()));
                 }

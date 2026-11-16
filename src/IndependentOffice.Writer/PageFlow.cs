@@ -86,6 +86,20 @@ internal static class PageSlicePlanner
         return slices;
     }
 
+    // Editor sheets and print/PDF pages share this sequence. Breaks come from the
+    // stock paginator when they can be projected; an object taller than the body
+    // is then continued instead of clipped.
+    internal static List<(double Start, double End)> Compose(FlowDocument live, PageLayout page,
+        IReadOnlyList<PageFragment> lines, IReadOnlyList<int>? breaks)
+    {
+        double origin = page.Padding.Top;
+        double height = page.HeightDip - page.Padding.Top - page.Padding.Bottom;
+        var planned = Plan(lines, origin, height);
+        var printed = breaks is { Count: > 0 } ? Project(live, breaks, lines, origin) ?? planned : planned;
+        printed = KeepRows(printed, lines, height);
+        return BandOversized(printed, lines, height);
+    }
+
     internal static List<(double Start, double End)>? Project(FlowDocument live, IReadOnlyList<int> lengths,
         IReadOnlyList<PageFragment> lines, double origin)
     {
