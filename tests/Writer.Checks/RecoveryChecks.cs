@@ -31,7 +31,10 @@ internal static class RecoveryChecks
         RecoveryStore.Save(file,snapshot); File.WriteAllText(expectedFile,Capture(a));
         Require(!Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains("恢复检查中文") && RecoveryStore.Load(file).Active==1,"Snapshot plaintext or active index lost");
         Require(!RecoveryStore.ListAvailable(Path.Combine(root,"live"),out _).Any(s=>s.File==recovery.FileName),"Active workspace was offered for restore");
-        recovery.Dispose(); Require(RecoveryStore.ListAvailable(Path.Combine(root,"live"),out _).Any(s=>s.File==recovery.FileName),"Released lease not recoverable");
+        var releasedLock=Path.ChangeExtension(recovery.FileName,"lock");
+        recovery.Dispose();
+        Require(File.Exists(recovery.FileName) && !File.Exists(releasedLock),"Dispose removed a documented session or left its released lock");
+        Require(RecoveryStore.ListAvailable(Path.Combine(root,"live"),out _).Any(s=>s.File==recovery.FileName),"Released lease not recoverable");
         results.Add("PASS: encrypted atomic recovery retains active document and excludes live process lease until released");
         var bytes=File.ReadAllBytes(file); var invalid=snapshot with {Documents=new(){snapshot.Documents[0] with {Group=55}}};
         var rejected=false; try {RecoveryStore.Save(file,invalid);}catch(InvalidDataException){rejected=true;}
@@ -55,12 +58,17 @@ internal static class RecoveryChecks
         Require(closeManager.Recovery!.PrepareClose(clean) && RecoveryStore.Load(closeManager.Recovery.FileName).Documents.Count==1,"Clean last document not retained");
         clean.InsertAssistantText("明确放弃的编辑");
         Require(closeManager.Recovery.PrepareClose(clean) && RecoveryStore.Load(closeManager.Recovery.FileName).Documents.Count==0,"Don't Save draft resurrected");
+        var discardedSession=closeManager.Recovery.FileName; var discardedLock=Path.ChangeExtension(discardedSession,"lock");
+        Require(File.Exists(discardedSession) && File.Exists(discardedLock),"Don't Save did not leave a session to clean");
         closeManager.Recovery.Dispose();
+        Require(!File.Exists(discardedSession) && !File.Exists(discardedLock),"Empty discarded session or its released lock remained");
         results.Add("PASS: ordinary clean close retains workspace; explicit Don't Save removes abandoned final draft");
         var sleepManager=new DocumentWorkspace(false); var sleep=sleepManager.NewDocument(); sleep.InsertAssistantText("保留退出");
         sleepManager.EnableRecovery(Path.Combine(root,"hibernate")); sleepManager.Recovery!.SuspendAndSave();
         Require(sleepManager.Recovery.Suspended && RecoveryStore.Load(sleepManager.Recovery.FileName).NormalExit,"Hibernate checkpoint failed");
-        sleep.Close(); Require(sleepManager.Documents.Count==0 && RecoveryStore.ListAvailable(Path.Combine(root,"hibernate"),out _).Any(s=>s.File==sleepManager.Recovery.FileName),"Hibernate lost draft or lease");
+        var sleepFile=sleepManager.Recovery.FileName; var sleepLock=Path.ChangeExtension(sleepFile,"lock");
+        sleep.Close();
+        Require(sleepManager.Documents.Count==0 && File.Exists(sleepFile) && !File.Exists(sleepLock) && RecoveryStore.ListAvailable(Path.Combine(root,"hibernate"),out _).Any(s=>s.File==sleepFile),"Hibernate lost draft or left its released lock");
         results.Add("PASS: keep-workspace exit checkpoints unsaved edits, bypasses discard prompt and releases session lease");
         var crashRoot=Path.Combine(root,"crash-run-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(crashRoot);
         var start=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=false,CreateNoWindow=true};
@@ -73,9 +81,12 @@ internal static class RecoveryChecks
                 var ready=Path.Combine(crashRoot,"crash-ready.txt"); var deadline=DateTime.UtcNow.AddSeconds(15);
                 while(!File.Exists(ready) && DateTime.UtcNow<deadline && !child.HasExited) Thread.Sleep(50);
                 Require(File.Exists(ready),"Crash fixture did not reach checkpoint");
+                var crashedSession=File.ReadAllText(ready).Trim(); var crashedLock=Path.ChangeExtension(crashedSession,"lock");
                 Require(RecoveryStore.ListAvailable(Path.Combine(crashRoot,"crash"),out _).Count==0,"Live child was recoverable");
                 child.Kill(); Require(child.WaitForExit(5000),"Crash child did not terminate");
+                Require(File.Exists(crashedSession) && File.Exists(crashedLock),"Forced kill removed the session or its lock before startup");
                 var interrupted=RecoveryStore.ListAvailable(Path.Combine(crashRoot,"crash"),out _).Single();
+                Require(SameFile(interrupted.File,crashedSession) && File.Exists(crashedSession) && !File.Exists(crashedLock),"Startup cleanup removed the interrupted draft or left the released lock");
                 var recovered=new DocumentWorkspace(false); recovered.Restore(interrupted.Snapshot);
                 Require(Capture(recovered.Documents.Single().Window).Contains("强制中断后的中文草稿",StringComparison.Ordinal) ||
                     DocumentBridge.Text(recovered.Documents.Single().Window.Editor.Document.ContentStart,recovered.Documents.Single().Window.Editor.Document.ContentEnd).Contains("强制中断后的中文草稿"),"Forced kill recovery lost content");
@@ -84,6 +95,7 @@ internal static class RecoveryChecks
         }
         results.Add("PASS: forcibly terminated isolated child releases OS lease and its encrypted Chinese draft restores without source file");
         results.AddRange(ManageBackups(root, snapshot));
+        results.AddRange(CleanupLeftovers(root, snapshot));
         return results;
     }
     private static bool SameFile(string left, string right) =>
@@ -198,6 +210,111 @@ internal static class RecoveryChecks
             results.Add("PASS: a live leased session cannot be deleted and the current session file is untouched");
         }
         finally { liveManager?.Recovery?.Dispose(); }
+        return results;
+    }
+    private static void WriteReleasedLock(string path)
+    {
+        using (new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) { }
+    }
+    private static List<string> CleanupLeftovers(string root, RecoverySnapshot snapshot)
+    {
+        var results = new List<string>();
+        Require(snapshot.Documents.Count >= 1, "Cleanup sample has no documents");
+        var cleanupRoot = Path.Combine(root, "lease-cleanup-" + Guid.NewGuid().ToString("N"));
+        var outsideRoot = Path.Combine(root, "lease-outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cleanupRoot);
+        Directory.CreateDirectory(outsideRoot);
+        Require(!SameFile(cleanupRoot, RecoveryStore.DefaultRoot) && !SameFile(outsideRoot, RecoveryStore.DefaultRoot), "Lease cleanup used the real recovery folder");
+        var emptySnapshot = snapshot with { Documents = new(), Active = 0, NormalExit = true };
+        var emptyFile = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        var keptInterrupted = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        var keptNormal = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        var orphan = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".lock");
+        var corrupt = Path.Combine(cleanupRoot, "unreadable-lease.session");
+        var sticky = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        var note = Path.Combine(cleanupRoot, "keep.txt");
+        var outsideSession = Path.Combine(outsideRoot, Guid.NewGuid().ToString("N") + ".session");
+        RecoveryStore.Save(emptyFile, emptySnapshot);
+        WriteReleasedLock(Path.ChangeExtension(emptyFile, "lock"));
+        RecoveryStore.Save(keptInterrupted, snapshot with { NormalExit = false });
+        WriteReleasedLock(Path.ChangeExtension(keptInterrupted, "lock"));
+        RecoveryStore.Save(keptNormal, snapshot with { NormalExit = true });
+        WriteReleasedLock(Path.ChangeExtension(keptNormal, "lock"));
+        WriteReleasedLock(orphan);
+        File.WriteAllText(corrupt, "corrupt recovery");
+        WriteReleasedLock(Path.ChangeExtension(corrupt, "lock"));
+        RecoveryStore.Save(sticky, emptySnapshot);
+        File.WriteAllText(note, "keep");
+        RecoveryStore.Save(outsideSession, emptySnapshot);
+        var outsideLock = Path.ChangeExtension(outsideSession, "lock");
+        WriteReleasedLock(outsideLock);
+        var archiveSource = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        RecoveryStore.Save(archiveSource, snapshot);
+        var archived = RecoveryBackups.ArchiveRestored(archiveSource);
+        var heldEmpty = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".session");
+        RecoveryStore.Save(heldEmpty, emptySnapshot);
+        var heldEmptyLock = Path.ChangeExtension(heldEmpty, "lock");
+        DocumentWorkspace? liveManager = null;
+        FileStream? heldOrphan = null;
+        FileStream? heldEmptyStream = null;
+        try
+        {
+            liveManager = new DocumentWorkspace(false);
+            var liveWindow = liveManager.NewDocument();
+            liveWindow.InsertAssistantText("仍在使用的中文草稿");
+            liveManager.EnableRecovery(cleanupRoot);
+            var liveFile = liveManager.Recovery?.FileName ?? throw new Exception("Live lease was not kept");
+            var liveLock = Path.ChangeExtension(liveFile, "lock");
+            Require(RecoveryStore.Load(liveFile).Documents.Count > 0 && File.Exists(liveLock), "In-use documented session was not written");
+            heldEmptyStream = new FileStream(heldEmptyLock, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            var heldOrphanPath = Path.Combine(cleanupRoot, Guid.NewGuid().ToString("N") + ".lock");
+            heldOrphan = new FileStream(heldOrphanPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            File.SetAttributes(sticky, File.GetAttributes(sticky) | FileAttributes.ReadOnly);
+            RecoveryCleanupResult cleaned;
+            try { cleaned = RecoveryBackups.CleanupUnused(cleanupRoot, null); }
+            catch (Exception ex) { throw new Exception("Lease cleanup threw: " + ex.Message, ex); }
+            Require(!File.Exists(emptyFile) && !File.Exists(Path.ChangeExtension(emptyFile, "lock")), "Empty unused session or its lock remained");
+            Require(File.Exists(keptInterrupted) && !File.Exists(Path.ChangeExtension(keptInterrupted, "lock")), "Interrupted session was removed or its released lock remained");
+            Require(File.Exists(keptNormal) && !File.Exists(Path.ChangeExtension(keptNormal, "lock")), "Normal-exit session was removed or its released lock remained");
+            Require(!File.Exists(orphan), "Orphan released lock remained");
+            Require(File.Exists(archived) && !File.Exists(archiveSource), "Cleanup removed a restored archive");
+            Require(File.Exists(corrupt) && !File.Exists(Path.ChangeExtension(corrupt, "lock")), "Corrupt session was deleted or its released lock remained");
+            Require(File.Exists(sticky) && cleaned.Failed >= 1 && (cleaned.Error ?? "").Contains("已保留", StringComparison.Ordinal), "Unremovable empty session was deleted or the failure was not reported");
+            Require(File.Exists(note) && File.Exists(outsideSession) && File.Exists(outsideLock), "Cleanup removed a non-recovery file or a file outside the recovery root");
+            Require(File.Exists(heldEmpty) && File.Exists(heldEmptyLock), "In-use empty session or its held lock was removed");
+            Require(File.Exists(liveFile) && File.Exists(liveLock), "In-use documented session or its held lock was removed");
+            Require(File.Exists(heldOrphanPath), "Held lock with no session was removed");
+            var offered = RecoveryStore.ListAvailable(cleanupRoot, out var skipped);
+            Require(offered.Any(item => SameFile(item.File, keptInterrupted) && item.Snapshot.NormalExit == false && item.Snapshot.Documents.Count > 0), "Interrupted session was not offered");
+            Require(offered.Any(item => SameFile(item.File, keptNormal) && item.Snapshot.NormalExit && item.Snapshot.Documents.Count > 0), "Normal-exit session was not offered");
+            Require(!offered.Any(item => SameFile(item.File, emptyFile) || SameFile(item.File, heldEmpty) || SameFile(item.File, liveFile) || SameFile(item.File, archived) || SameFile(item.File, corrupt) || SameFile(item.File, sticky) || SameFile(item.File, outsideSession)), "Startup offered an empty, in-use, archived, corrupt, or outside session");
+            Require(skipped >= 1 && File.Exists(corrupt), "Corrupt session was not isolated");
+            Require(File.Exists(heldEmpty) && File.Exists(heldEmptyLock) && File.Exists(liveFile) && File.Exists(liveLock) && File.Exists(heldOrphanPath), "Startup listing removed a held lease");
+            results.Add("PASS: empty unused sessions and released locks are removed; held leases, documented sessions, archives, and corrupt sessions stay");
+            heldEmptyStream.Dispose();
+            heldEmptyStream = null;
+            heldOrphan.Dispose();
+            heldOrphan = null;
+            var released = RecoveryBackups.CleanupUnused(cleanupRoot, null);
+            Require(released.Failed >= 1 && !File.Exists(heldEmpty) && !File.Exists(heldEmptyLock) && !File.Exists(heldOrphanPath), "Released empty session or orphan lock remained");
+            Require(File.Exists(liveFile) && File.Exists(liveLock), "Cleaning a released empty session removed the live workspace");
+            liveManager.Recovery!.Dispose();
+            Require(File.Exists(liveFile) && !File.Exists(liveLock), "Dispose removed a session that still has documents or left its lock");
+            var after = RecoveryStore.ListAvailable(cleanupRoot, out _);
+            Require(after.Any(item => SameFile(item.File, liveFile)) && after.Any(item => SameFile(item.File, keptInterrupted)) && after.Any(item => SameFile(item.File, keptNormal)), "Startup list lost a session that still has documents");
+            Require(!after.Any(item => SameFile(item.File, heldEmpty)) && File.Exists(archived) && File.Exists(corrupt) && File.Exists(sticky) && File.Exists(outsideSession) && File.Exists(outsideLock), "Later cleanup removed a kept file");
+            File.SetAttributes(sticky, FileAttributes.Normal);
+            var retried = RecoveryBackups.CleanupUnused(cleanupRoot, null);
+            Require(!File.Exists(sticky) && retried.Failed == 0 && File.Exists(keptInterrupted) && File.Exists(keptNormal) && File.Exists(liveFile) && File.Exists(archived) && File.Exists(corrupt) && File.Exists(outsideSession), "Retry removed a kept file or left the empty session");
+            results.Add("PASS: releasing a lease removes its lock and an empty session, and keeps a session that still has documents");
+        }
+        finally
+        {
+            try { heldEmptyStream?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            try { heldOrphan?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            try { if (File.Exists(sticky)) File.SetAttributes(sticky, FileAttributes.Normal); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try { liveManager?.Recovery?.Dispose(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         return results;
     }
     internal static void CrashHost(string root)

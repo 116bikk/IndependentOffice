@@ -28,6 +28,8 @@ internal readonly record struct RecoveryCleanupResult(int Deleted, int Failed, s
 /// <summary>
 /// Lists and removes recovery files without changing <see cref="RecoveryStore.DefaultRoot"/>
 /// or the startup picker. Archived names follow App startup: "{session}.restored-{guid}".
+/// Empty sessions that startup would not offer, and lock files no process is holding, are removed
+/// when that can be done without following a reparse point or leaving the recovery root.
 /// </summary>
 internal static class RecoveryBackups
 {
@@ -44,6 +46,8 @@ internal static class RecoveryBackups
 
     internal static RecoveryBackupListing List(string root, string? protectedSession)
     {
+        try { CleanupUnused(root, protectedSession); }
+        catch { /* Listing still shows whatever files remain. */ }
         if (!TryRoot(root, out var rootFull) || !Directory.Exists(rootFull))
             return new RecoveryBackupListing(Array.Empty<RecoveryBackupItem>(), 0, false, false);
         List<string> files;
@@ -76,6 +80,8 @@ internal static class RecoveryBackups
             var byTime = b.UpdatedUtc.CompareTo(a.UpdatedUtc);
             return byTime != 0 ? byTime : string.Compare(a.File, b.File, StringComparison.OrdinalIgnoreCase);
         });
+        try { SweepReleasedLocks(rootFull); }
+        catch { /* A lock left by a probe is retried the next time this directory is opened. */ }
         return new RecoveryBackupListing(items, skipped, truncated, false);
     }
 
@@ -94,11 +100,20 @@ internal static class RecoveryBackups
             throw new InvalidOperationException("只能管理当前恢复目录中的副本。原文件已保留。");
         if (IsSessionName(Path.GetFileName(full)))
         {
-            using var lease = OpenLeaseOrThrow(full);
-            try { File.Delete(full); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            var lease = OpenLeaseOrThrow(full);
+            try
             {
-                throw new IOException("这份恢复副本未能删除，原文件已保留。请检查它是否正在使用或没有写入权限。");
+                try { File.Delete(full); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException("这份恢复副本未能删除，原文件已保留。请检查它是否正在使用或没有写入权限。");
+                }
+            }
+            finally
+            {
+                try { lease.Dispose(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                TryDeleteReleasedLock(Path.ChangeExtension(full, "lock"), out _);
             }
             return;
         }
@@ -138,6 +153,126 @@ internal static class RecoveryBackups
             }
         }
         return new RecoveryCleanupResult(deleted, failed, error);
+    }
+
+    /// <summary>
+    /// Deletes loadable sessions with no documents, and .lock files that are not currently held.
+    /// A failure leaves that file in place and is reported instead of thrown.
+    /// </summary>
+    internal static RecoveryCleanupResult CleanupUnused(string root, string? protectedSession)
+    {
+        if (!TryRoot(root, out var rootFull) || !Directory.Exists(rootFull))
+            return new RecoveryCleanupResult(0, 0, null);
+        List<string> files;
+        try { files = Directory.EnumerateFiles(rootFull).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new RecoveryCleanupResult(0, 0, "恢复目录暂时无法读取，原文件已保留。");
+        }
+        var deleted = 0;
+        var failed = 0;
+        string? error = null;
+        foreach (var file in files)
+        {
+            if (!IsSessionName(Path.GetFileName(file))) continue;
+            try { RemoveEmptySession(rootFull, file, protectedSession, ref deleted, ref failed, ref error); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+                error ??= "有一份空白恢复副本未能清理，原文件已保留。";
+            }
+        }
+        RemoveReleasedLocks(rootFull, ref deleted, ref failed, ref error);
+        return new RecoveryCleanupResult(deleted, failed, error);
+    }
+
+    internal static void SweepReleasedLocks(string root)
+    {
+        try
+        {
+            if (!TryRoot(root, out var rootFull) || !Directory.Exists(rootFull)) return;
+            var deleted = 0;
+            var failed = 0;
+            string? error = null;
+            RemoveReleasedLocks(rootFull, ref deleted, ref failed, ref error);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal static void ReleaseOwnLease(string sessionFile)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(sessionFile)) return;
+            var full = Path.GetFullPath(sessionFile);
+            var root = Path.GetDirectoryName(full);
+            if (root == null) return;
+            var rootFull = NormalizeDirectory(root);
+            if (CanUseRecoveryFile(rootFull, full, false) && IsSessionName(Path.GetFileName(full)))
+            {
+                var empty = false;
+                try { empty = RecoveryStore.Load(full).Documents.Count == 0; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException or ArgumentException)
+                {
+                    empty = false;
+                }
+                if (empty)
+                {
+                    try { File.Delete(full); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
+            var lockPath = Path.ChangeExtension(full, "lock");
+            if (CanUseRecoveryFile(rootFull, lockPath, false)) TryDeleteReleasedLock(lockPath, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+    }
+
+    internal static void TryDeleteEmptySession(string sessionFile)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(sessionFile)) return;
+            var full = Path.GetFullPath(sessionFile);
+            var root = Path.GetDirectoryName(full);
+            if (root == null || !CanUseRecoveryFile(NormalizeDirectory(root), full, false) || !IsSessionName(Path.GetFileName(full))) return;
+            if (RecoveryStore.Load(full).Documents.Count > 0) return;
+            File.Delete(full);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException or ArgumentException) { }
+    }
+
+    internal static bool TryDeleteReleasedLock(string lockPath, out bool blocked)
+    {
+        blocked = false;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(lockPath)) return false;
+            var full = Path.GetFullPath(lockPath);
+            if (!File.Exists(full) || IsUnsafeToOpen(full)) return false;
+            try
+            {
+                using (new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            File.Delete(full);
+            if (File.Exists(full)) { blocked = true; return false; }
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            blocked = true;
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+        {
+            try { blocked = File.Exists(lockPath); }
+            catch (Exception inner) when (inner is IOException or UnauthorizedAccessException) { blocked = true; }
+            return false;
+        }
     }
 
     internal static string OfferAtNextStartup(string root, string file, string? protectedSession)
@@ -293,9 +428,17 @@ internal static class RecoveryBackups
 
     private static bool TryProbeLease(string sessionFile)
     {
-        try { using var lease = OpenLease(sessionFile); return true; }
+        FileStream lease;
+        try { lease = OpenLease(sessionFile); }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
+        try { return true; }
+        finally
+        {
+            try { lease.Dispose(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            TryDeleteReleasedLock(Path.ChangeExtension(sessionFile, "lock"), out _);
+        }
     }
 
     private static FileStream OpenLeaseOrThrow(string sessionFile)
@@ -308,9 +451,118 @@ internal static class RecoveryBackups
     private static FileStream OpenLease(string sessionFile)
     {
         var lockPath = Path.ChangeExtension(sessionFile, "lock");
-        if (File.Exists(lockPath) && IsReparse(lockPath)) throw new IOException("恢复副本正在使用。");
+        // A reparse point or directory is not a lease this process may create or follow.
+        if (IsUnsafeToOpen(lockPath)) throw new IOException("恢复副本正在使用。");
         return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
+
+    private static void RemoveEmptySession(string rootFull, string sessionFile, string? protectedSession, ref int deleted, ref int failed, ref string? error)
+    {
+        if (!CanUseRecoveryFile(rootFull, sessionFile, false) || IsProtected(sessionFile, protectedSession)) return;
+        if (!IsSessionName(Path.GetFileName(sessionFile))) return;
+        RecoverySnapshot snapshot;
+        try { snapshot = RecoveryStore.Load(sessionFile); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException or ArgumentException)
+        {
+            return;
+        }
+        if (snapshot.Documents.Count > 0) return;
+        var lockPath = Path.ChangeExtension(Path.GetFullPath(sessionFile), "lock");
+        if (!CanUseRecoveryFile(rootFull, lockPath, true)) return;
+        FileStream lease;
+        try { lease = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return; }
+        catch (UnauthorizedAccessException)
+        {
+            failed++;
+            error ??= "有一份空白恢复副本未能清理，原文件已保留。";
+            return;
+        }
+        try
+        {
+            try { snapshot = RecoveryStore.Load(sessionFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException or ArgumentException)
+            {
+                return;
+            }
+            if (snapshot.Documents.Count > 0) return;
+            try
+            {
+                File.Delete(sessionFile);
+                if (!File.Exists(sessionFile)) deleted++;
+                else
+                {
+                    failed++;
+                    error ??= "有一份空白恢复副本未能清理，原文件已保留。";
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+                error ??= "有一份空白恢复副本未能清理，原文件已保留。";
+            }
+        }
+        finally
+        {
+            try { lease.Dispose(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void RemoveReleasedLocks(string rootFull, ref int deleted, ref int failed, ref string? error)
+    {
+        List<string> lockFiles;
+        try { lockFiles = Directory.EnumerateFiles(rootFull, "*.lock").ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            failed++;
+            error ??= "恢复目录暂时无法读取，原文件已保留。";
+            return;
+        }
+        foreach (var file in lockFiles)
+        {
+            if (!CanUseRecoveryFile(rootFull, file, false) || !IsLockName(Path.GetFileName(file))) continue;
+            if (TryDeleteReleasedLock(file, out var blocked)) deleted++;
+            else if (blocked)
+            {
+                failed++;
+                error ??= "有一份已经释放的锁文件未能清理，原文件已保留。";
+            }
+        }
+    }
+
+    private static bool CanUseRecoveryFile(string rootFull, string candidate, bool allowMissing)
+    {
+        try
+        {
+            var full = Path.GetFullPath(candidate);
+            var parent = Path.GetDirectoryName(full);
+            if (parent == null || !string.Equals(NormalizeDirectory(parent), rootFull, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (IsUnsafeToOpen(full)) return false;
+            if (File.Exists(full)) return true;
+            return allowMissing;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsUnsafeToOpen(string path)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    private static bool IsLockName(string name) =>
+        name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase) && !IsArchivedName(name);
 
     private static bool IsReparse(string file)
     {
