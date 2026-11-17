@@ -6,8 +6,14 @@ $ErrorActionPreference = 'Stop'
 # $root: they would overwrite a caller parameter of the same name.
 $sdkRoots = @($env:INDEPENDENTOFFICE_DOTNET_ROOT, 'D:\Tools\dotnet10') | Where-Object { $_ }
 foreach ($sdkRoot in $sdkRoots) {
-    $sdkHost = Join-Path $sdkRoot 'dotnet.exe'
-    if (-not (Test-Path -LiteralPath $sdkHost)) { continue }
+    # Windows drive paths are not valid on other hosts. Skip them instead of
+    # failing the "no SDK" error the scripts already report.
+    $sdkHost = $null
+    try { $sdkHost = Join-Path $sdkRoot 'dotnet.exe' } catch { continue }
+    if (-not $sdkHost) { continue }
+    $hostExists = $false
+    try { $hostExists = Test-Path -LiteralPath $sdkHost } catch { $hostExists = $false }
+    if (-not $hostExists) { continue }
     $sdkVersion = & $sdkHost --version
     if ($LASTEXITCODE -ne 0 -or $sdkVersion -notlike '10.*') {
         throw "The side-by-side SDK at $sdkRoot reported '$sdkVersion', expected a .NET 10 SDK."

@@ -127,38 +127,49 @@
 
 ## 在你的电脑上运行
 
-当前是**开发预览版**，暂未发布下载安装包。从源码运行需要 **Windows x64、PowerShell、Git 和 .NET SDK 10.0.402**。版本由 [global.json](global.json) 固定。
+当前是**开发预览版**。没有公开下载地址，也没有商店签名的安装包。
+
+开发者可以在 Windows x64 上打出一个**自带运行时的压缩包**。拿到 zip 的人解压后就能打开，不需要 Git、.NET SDK，也不需要本仓库的脚本。步骤见 [运行包说明](docs/runnable-package.md)。
+
+### 使用者
+
+1. 向开发者要 `IndependentOffice-Writer-win-x64.zip`。仓库里没有下载链接。
+2. 用资源管理器解压整个压缩包，让里面的文件留在同一个文件夹。
+3. 双击 `IndependentOffice.Writer.exe`。也可以双击 `独立文字.cmd`，它会启动同一个程序。
+4. 若 Windows 提示未知发布者，这是未签名预览的正常现象。
+
+不需要安装 Git 或 .NET。文档、API Key、聊天记录和恢复副本不在压缩包里；程序若写出这些数据，位于本机 `%LOCALAPPDATA%\IndependentOffice`。
+
+### 开发者
+
+从源码运行或打包需要 **Windows x64、PowerShell 和 .NET SDK 10.0.402**。版本由 [global.json](global.json) 固定。私有仓库还需要有权限的 Git。
 
 ```powershell
 # 获取源码；私有仓库需要账号访问权限
 git clone https://github.com/116bikk/IndependentOffice.git
 cd IndependentOffice
 
-# 启动编辑器
+# 启动编辑器（开发运行）
 ./scripts/run.ps1
+
+# 打出可交给别人的 zip。输出在被忽略的 artifacts/packages/
+./scripts/pack-desktop.ps1
 ```
 
-<details>
-<summary><strong>编译检查与发布自带运行环境的版本</strong></summary>
-
-<br>
+打包会先运行 `scripts/update-desktop.ps1`：在 `artifacts/desktop/` 下新建版本目录并发布 win-x64 自包含程序，不覆盖正在运行的 EXE，再把该目录压成 zip。`artifacts/packages/current.txt` 记录最新 zip。若本机已安装 Inno Setup 6（`ISCC.exe`），还会在同一目录生成未签名的安装包；没有该编译器时仍然生成 zip。不要把 `artifacts/` 提交进仓库。
 
 ```powershell
-# 自动检查：样本与报告写入被忽略的 evidence/ 目录
-./scripts/verify.ps1 -OutputDirectory artifacts/checks
-
-# 发布 Windows x64 桌面版本，包含所需 .NET 运行环境
-./scripts/update-desktop.ps1
-
-# 打开最新发布版本
+# 打开最新的开发发布，而不是去解压 zip
 ./scripts/launch.ps1
+
+# 运行包检查不发布，也不替换正在运行的程序
+./scripts/check-pack.ps1
+
+# 自动检查：样本与报告写入被忽略的 evidence/ 与 artifacts/
+./scripts/verify.ps1 -OutputDirectory artifacts/checks
 ```
 
-发布结果位于 `artifacts/desktop/` 的版本目录，`current.txt` 记录当前 EXE。发布脚本生成新目录，避免覆盖正在运行的旧版程序。
-
 SDK 脚本优先使用 `INDEPENDENTOFFICE_DOTNET_ROOT`，其次兼容原开发机的 `D:/Tools/dotnet10`，最后查找 `PATH` 中的 `dotnet`；其他机器无需创建这个 D 盘目录。运行编辑器和自动检查不依赖 WPS 或 REA。
-
-</details>
 
 ### 常用快捷键
 
@@ -179,6 +190,7 @@ SDK 脚本优先使用 `INDEPENDENTOFFICE_DOTNET_ROOT`，其次兼容原开发�
 | 本机完整验收 | **225 PASS** | 包含已有实机与互操作样本，因此数量不同 |
 | 最近干净构建 | **0 警告 / 0 错误** | .NET 10、Windows x64 |
 | 故障恢复 | 已验证 | 含强制终止隔离子进程、加密副本回读和丰富内容保存重开 |
+| 运行包布局 | 已写入检查 | `scripts/check-pack.ps1` 用自行生成的发布目录检查 zip。未计入上方 187 项；本环境未重跑 `verify.ps1` |
 
 干净源码结果为 **2026-10-27 基线**，本机结果更新于 **2026-10-28**，不是实时 CI 徽章，也不是功能完成百分比。测试方法见 [验证记录](docs/verification.md)，恢复机制见 [恢复设计](docs/recovery-design.md)，打印实测见 [打印验证](docs/print-validation.md)。
 
@@ -195,9 +207,11 @@ SDK 脚本优先使用 `INDEPENDENTOFFICE_DOTNET_ROOT`，其次兼容原开发�
 - [x] 主编辑器基础自动分页、删除回流及保存重开检查
 - [ ] 复杂对象跨页、视口外拖选与编辑/打印分页一致性（编辑器、打印预览、系统打印和 PDF 已能把超高对象续到后面的页；实机鼠标、输入法候选窗和实体打印未验收）
 - [x] 恢复备份管理与清理入口
+- [x] Windows x64 自包含 zip：开发者运行 `scripts/pack-desktop.ps1`，使用者解压后双击 EXE（未签名预览，无公开下载地址）
+- [ ] 签名安装包；指定 Windows 机器上的 `verify.ps1` 回归、实体打印、真实鼠标和输入法
 - [ ] 按规格逐步扩展复杂 DOCX 支持
 
-**当前边界：** DOCX 只支持已实现的结构，不保证复杂文档无损往返；导入后的首次保存创建副本。尚不支持页眉页脚、复杂公式或与 Word/WPS 一致的精确多页排版。编辑分页已与打印共用正文栏宽；超高图片或表格在编辑器、打印预览、系统打印和 PDF 中按正文高度续页。PDF 保留图像外观并提供可搜索文字层；复杂公式和特殊文字的复制顺序仍有边界。工作区可以删除所选恢复副本或清理已恢复备份；启动时仍只列出尚未恢复的副本。恢复只能回到最近一次成功检查点，不能保证崩溃零丢失，也不恢复旧撤销栈和光标位置。确认后的删除不可撤销，副本只留在本机。实体打印机、真实鼠标和输入法候选窗仍未验收。
+**当前边界：** DOCX 只支持已实现的结构，不保证复杂文档无损往返；导入后的首次保存创建副本。尚不支持页眉页脚、复杂公式或与 Word/WPS 一致的精确多页排版。编辑分页已与打印共用正文栏宽；超高图片或表格在编辑器、打印预览、系统打印和 PDF 中按正文高度续页。PDF 保留图像外观并提供可搜索文字层；复杂公式和特殊文字的复制顺序仍有边界。工作区可以删除所选恢复副本或清理已恢复备份；启动时仍只列出尚未恢复的副本。恢复只能回到最近一次成功检查点，不能保证崩溃零丢失，也不恢复旧撤销栈和光标位置。确认后的删除不可撤销，副本只留在本机。实体打印机、真实鼠标和输入法候选窗仍未验收。开发者可在 Windows 上用 `scripts/pack-desktop.ps1` 打出未签名的自包含 zip，解压后双击 EXE 运行，无需 Git、SDK 或仓库脚本；没有公开下载地址。签名安装包，以及 2026-11-21 要交付的指定机器验收和完整测试结果，仍未完成。
 
 项目聚焦文字编辑器，表格和公式作为文档内容存在；暂不开发独立电子表格或演示模块。
 

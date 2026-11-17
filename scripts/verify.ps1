@@ -1,5 +1,8 @@
 ﻿param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
+# Package checks generate their own publish directory. They do not call dotnet
+# and do not replace an EXE that is already running. The SDK is required below.
+& (Join-Path $PSScriptRoot 'check-pack.ps1')
 . (Join-Path $PSScriptRoot 'dotnet-env.ps1')
 function Invoke-WriterChecks([string]$Mode, [string]$EvidenceRoot) {
     if ($OutputDirectory) { dotnet (Join-Path $OutputDirectory 'Writer.Checks.dll') $Mode $EvidenceRoot }
