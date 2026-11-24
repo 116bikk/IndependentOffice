@@ -11,7 +11,7 @@ public partial class MainWindow
         var model=TextDocument.FromBlocks(draft.Blocks) with {Page=draft.Page};
         var flow=DocumentBridge.ToFlow(model);
         // Always restore as a copy, even if the source changed or disappeared.
-        path=null; sourceFile=null; openedName=draft.Name.EndsWith(" · 恢复副本",System.StringComparison.Ordinal) ? draft.Name : draft.Name+" · 恢复副本";
+        path=null; sourceFile=null; importNotice=null; openedName=draft.Name.EndsWith(" · 恢复副本",System.StringComparison.Ordinal) ? draft.Name : draft.Name+" · 恢复副本";
         Editor.Document=DocumentBridge.Empty(); MarkClean();
         Editor.Document=flow; savedContent=""; RefreshDirtyState(); ResetHistory(); UpdateTitle();
         UpdateDocumentInfo(); UpdateFormattingState(); RefreshSearch(false);

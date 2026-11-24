@@ -76,7 +76,9 @@ public partial class MainWindow
             catch (InvalidOperationException) { }
         }
         pointer ??= Editor.Selection.Start;
-        if (CellAt(pointer) == null)
+        var link = HyperlinkAt(pointer);
+        var inTable = CellAt(pointer) != null;
+        if (link == null && !inTable)
         {
             Editor.ContextMenu = null;
             e.Handled = true;
@@ -84,7 +86,7 @@ public partial class MainWindow
         }
         bool insideSelection = !Editor.Selection.IsEmpty && pointer.CompareTo(Editor.Selection.Start) >= 0 && pointer.CompareTo(Editor.Selection.End) <= 0;
         if (!insideSelection) Editor.CaretPosition = pointer.GetInsertionPosition(LogicalDirection.Forward) ?? pointer;
-        Editor.ContextMenu = CreateTableContextMenu();
+        Editor.ContextMenu = CreateEditorContextMenu(link, inTable);
     }
     internal ContextMenu CreateTableContextMenu()
     {

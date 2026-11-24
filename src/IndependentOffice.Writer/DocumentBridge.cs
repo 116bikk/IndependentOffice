@@ -99,30 +99,50 @@ public static class DocumentBridge
             if (table != null) { paragraphs.Add(table); continue; }
             var p = paragraph!;
             var parts = new List<TextSegment>();
-            void Add(string text, Inline inline)
+            void Add(string text, Inline inline, HyperlinkData? link)
             {
-                if (text.Length == 0) return;
+                if (text.Length == 0 && link == null) return;
                 var segment = new TextSegment(text, inline.FontWeight.ToOpenTypeWeight() >= 700,
                     inline.FontStyle == FontStyles.Italic || inline.FontStyle == FontStyles.Oblique,
-                    HasUnderline(inline), inline.FontFamily.Source,
-                    Math.Round(inline.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2);
-                if (parts.Count > 0 && parts[^1] with { Text = text } == segment)
+                    HasUnderline(inline), inline.FontFamily?.Source ?? "Microsoft YaHei",
+                    Math.Round(inline.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2, Link: link);
+                var preserved = link?.Kind == HyperlinkKind.Preserved || parts.Count > 0 && parts[^1].Link?.Kind == HyperlinkKind.Preserved;
+                if (text.Length > 0 && !preserved && parts.Count > 0 && parts[^1] with { Text = text } == segment)
                     parts[^1] = parts[^1] with { Text = parts[^1].Text + text };
                 else parts.Add(segment);
             }
-            void Visit(Inline inline)
+            void Visit(Inline inline, HyperlinkData? link)
             {
                 switch (inline)
                 {
-                    case Run run: Add(run.Text, run); break;
-                    case LineBreak br: Add("\n", br); break;
-                    case Span span: foreach (var child in span.Inlines) Visit(child); break;
-                    case InlineUIContainer equation when EquationCodec.IsEquation(equation): parts.Add(new TextSegment("", false, Equation: EquationCodec.FromInline(equation))); break;
-                    case InlineUIContainer image: parts.Add(new TextSegment("", false, Picture: PictureCodec.FromInline(image))); break;
+                    case Hyperlink hyperlink:
+                        if (link != null) throw new NotSupportedException("当前不支持嵌套超链接。");
+                        var data = Hyperlinks.Read(hyperlink);
+                        if (data.Kind == HyperlinkKind.Preserved)
+                        {
+                            var visible = Text(hyperlink.ContentStart, hyperlink.ContentEnd);
+                            Add(visible, hyperlink.Inlines.FirstOrDefault() ?? hyperlink, data);
+                            break;
+                        }
+                        var before = parts.Count;
+                        foreach (var child in hyperlink.Inlines) Visit(child, data);
+                        if (parts.Count == before) Add("", hyperlink, data);
+                        break;
+                    case Run run: Add(run.Text, run, link); break;
+                    case LineBreak br: Add("\n", br, link); break;
+                    case Span span: foreach (var child in span.Inlines) Visit(child, link); break;
+                    case InlineUIContainer equation when EquationCodec.IsEquation(equation):
+                        if (link != null) throw new NotSupportedException("超链接内暂不支持公式。");
+                        parts.Add(new TextSegment("", false, Equation: EquationCodec.FromInline(equation)));
+                        break;
+                    case InlineUIContainer image:
+                        if (link != null) throw new NotSupportedException("超链接内暂不支持图片。");
+                        parts.Add(new TextSegment("", false, Picture: PictureCodec.FromInline(image)));
+                        break;
                     default: throw new NotSupportedException("当前不支持嵌入对象。");
                 }
             }
-            foreach (var inline in p.Inlines) Visit(inline);
+            foreach (var inline in p.Inlines) Visit(inline, null);
             paragraphs.Add(new TextParagraph(p.TextAlignment switch {
                 TextAlignment.Center => ParagraphAlignment.Center,
                 TextAlignment.Right => ParagraphAlignment.Right,
@@ -151,17 +171,45 @@ public static class DocumentBridge
                 ParagraphAlignment.Right => TextAlignment.Right,
                 ParagraphAlignment.Justify => TextAlignment.Justify,
                 _ => TextAlignment.Left } };
+            Hyperlink? openLink = null;
+            HyperlinkData? openData = null;
+            void CloseLink()
+            {
+                if (openLink != null && !openLink.Inlines.Any()) openLink.Inlines.Add(new Run(""));
+                openLink = null; openData = null;
+            }
             foreach (var segment in para.Segments)
             {
-                if (segment.Equation != null) { p.Inlines.Add(EquationCodec.ToInline(segment.Equation)); continue; }
-                if (segment.Picture != null) { p.Inlines.Add(PictureCodec.ToInline(segment.Picture)); continue; }
-                var lines = segment.Text.Split('\n');
-                for (int i = 0; i < lines.Length; i++)
+                if (segment.Equation != null || segment.Picture != null)
                 {
-                    if (i > 0) { var br = new LineBreak(); ApplyStyle(br, segment); p.Inlines.Add(br); }
-                    if (lines[i].Length > 0) { var run = new Run(lines[i]); ApplyStyle(run, segment); p.Inlines.Add(run); }
+                    if (segment.Link != null) throw new InvalidDataException("图片或公式不能带有超链接。");
+                    CloseLink();
+                    p.Inlines.Add(segment.Equation != null ? EquationCodec.ToInline(segment.Equation) : PictureCodec.ToInline(segment.Picture!));
+                    continue;
                 }
+                if (segment.Link == null)
+                {
+                    CloseLink();
+                    var lines = segment.Text.Split('\n');
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        if (i > 0) { var br = new LineBreak(); ApplyStyle(br, segment); p.Inlines.Add(br); }
+                        if (lines[i].Length > 0) { var run = new Run(lines[i]); ApplyStyle(run, segment); p.Inlines.Add(run); }
+                    }
+                    continue;
+                }
+                var same = openLink != null && openData != null && segment.Link.Kind != HyperlinkKind.Preserved && openData == segment.Link;
+                if (!same)
+                {
+                    CloseLink();
+                    openLink = Hyperlinks.Build("", segment.Link, segment);
+                    openLink.Inlines.Clear();
+                    p.Inlines.Add(openLink);
+                    openData = segment.Link;
+                }
+                Hyperlinks.AppendText(openLink!, segment);
             }
+            CloseLink();
             if (para.ListKind == ListKind.None) { flow.Blocks.Add(p); currentList = null; currentId = 0; }
             else
             {
@@ -180,8 +228,15 @@ public static class DocumentBridge
     }
     private static bool HasUnderline(Inline inline)
     {
-        for (DependencyObject? current = inline; current is Inline ancestor; current = ancestor.Parent)
-            if (ancestor.TextDecorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true) return true;
+        // A local value overrides ancestor decorations. Hyperlink's own underline is
+        // the link chrome; each run keeps the underline stored in the document.
+        if (inline.ReadLocalValue(Inline.TextDecorationsProperty) is TextDecorationCollection own)
+            return own.Any(decoration => decoration.Location == TextDecorationLocation.Underline);
+        for (DependencyObject? current = inline.Parent; current is Inline ancestor; current = ancestor.Parent)
+        {
+            if (ancestor is Hyperlink) continue;
+            if (ancestor.TextDecorations?.Any(decoration => decoration.Location == TextDecorationLocation.Underline) == true) return true;
+        }
         return false;
     }
     private static void ApplyStyle(Inline inline, TextSegment segment)

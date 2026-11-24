@@ -72,6 +72,10 @@ try {
         Invoke-WriterChecks pictures-desktop evidence/writer/pictures
         if ($LASTEXITCODE -ne 0) { throw 'Picture desktop artifact checks failed' }
     }
+    Invoke-WriterChecks hyperlinks-write evidence/writer/hyperlinks
+    if ($LASTEXITCODE -ne 0) { throw 'Hyperlink write checks failed' }
+    Invoke-WriterChecks hyperlinks-verify evidence/writer/hyperlinks
+    if ($LASTEXITCODE -ne 0) { throw 'Hyperlink reopen checks failed' }
     Invoke-WriterChecks tables-write evidence/writer/tables
     if ($LASTEXITCODE -ne 0) { throw 'Table write checks failed' }
     Invoke-WriterChecks tables-verify evidence/writer/tables
