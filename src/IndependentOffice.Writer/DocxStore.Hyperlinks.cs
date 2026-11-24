@@ -454,11 +454,13 @@ public static partial class DocxStore
         try { holder = new W.Paragraph { InnerXml = markup }; }
         catch (XmlException ex) { throw new InvalidDataException("超链接保留数据无效。", ex); }
         if (!holder.ChildElements.Any()) throw new InvalidDataException("超链接保留数据无效。");
-        foreach (var child in holder.ChildElements.ToList())
+        // Append refuses an element that still belongs to holder. Clone, then retarget the copy.
+        foreach (var child in holder.ChildElements)
         {
-            if (child is W.Hyperlink link && !string.IsNullOrEmpty(data.PreservedRelationshipTarget))
+            var copy = child.CloneNode(true);
+            if (copy is W.Hyperlink link && !string.IsNullOrEmpty(data.PreservedRelationshipTarget))
                 link.Id = AddExternalHyperlink(part, data.PreservedRelationshipTarget);
-            paragraph.Append(child);
+            paragraph.Append(copy);
         }
     }
 
