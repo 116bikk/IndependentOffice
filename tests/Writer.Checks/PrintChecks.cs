@@ -95,9 +95,9 @@ internal static class PrintChecks
                 if(!glyphs.Contains("分页验证第1段") || glyphs.Contains("分页验证第150段"))
                     throw new Exception("First slice page text layer is not limited to its own paragraphs");
             }
-            using(var second=sliced.GetPage(1))
+            using(var secondPage=sliced.GetPage(1))
             {
-                var glyphs=string.Concat(PdfTextCollector.Collect(second.Visual).OrderBy(f=>f.Bounds.Top).ThenBy(f=>f.Bounds.Left).Select(f=>f.Text));
+                var glyphs=string.Concat(PdfTextCollector.Collect(secondPage.Visual).OrderBy(f=>f.Bounds.Top).ThenBy(f=>f.Bounds.Left).Select(f=>f.Text));
                 if(glyphs.Length==0 || glyphs.Contains("分页验证第1段"))
                     throw new Exception("Second slice page lost its own text or repeated page 1");
             }

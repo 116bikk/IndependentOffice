@@ -291,7 +291,7 @@ internal static class HyperlinkChecks
         var main = package.AddMainDocumentPart();
         var paragraph = new W.Paragraph(
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Begin }),
-            new W.Run(new W.InstrText { Text = " HYPERLINK \"https://example.com/simple-field\" ", Space = SpaceProcessingModeValues.Preserve }),
+            new W.Run(new W.FieldCode { Text = " HYPERLINK \"https://example.com/simple-field\" ", Space = SpaceProcessingModeValues.Preserve }),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Separate }),
             new W.Run(new W.RunProperties(new W.RunStyle { Val = "Hyperlink" }, new W.Underline { Val = W.UnderlineValues.Single }), new W.Text("字段链接")),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.End }));
@@ -305,7 +305,7 @@ internal static class HyperlinkChecks
         var main = package.AddMainDocumentPart();
         var paragraph = new W.Paragraph(
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Begin }),
-            new W.Run(new W.InstrText { Text = " HYPERLINK \"https://example.com/keep-field\" \\n ", Space = SpaceProcessingModeValues.Preserve }),
+            new W.Run(new W.FieldCode { Text = " HYPERLINK \"https://example.com/keep-field\" \\n ", Space = SpaceProcessingModeValues.Preserve }),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Separate }),
             new W.Run(new W.Text("保留字段")),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.End }));
@@ -349,7 +349,7 @@ internal static class HyperlinkChecks
         var main = package.AddMainDocumentPart();
         main.Document = new W.Document(new W.Body(new W.Paragraph(
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Begin }),
-            new W.Run(new W.InstrText { Text = " PAGE ", Space = SpaceProcessingModeValues.Preserve }),
+            new W.Run(new W.FieldCode { Text = " PAGE ", Space = SpaceProcessingModeValues.Preserve }),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.Separate }),
             new W.Run(new W.Text("1")),
             new W.Run(new W.FieldChar { FieldCharType = W.FieldCharValues.End }))));
