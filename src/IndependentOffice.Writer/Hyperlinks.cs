@@ -196,14 +196,30 @@ public static class Hyperlinks
         return null;
     }
 
-    public static Hyperlink? Adjacent(TextPointer pointer)
+    public static Hyperlink? Adjacent(TextPointer pointer) =>
+        Neighbor(pointer, LogicalDirection.Forward) ?? Neighbor(pointer, LogicalDirection.Backward);
+
+    // The caret at the end of the run before a hyperlink reports forward context
+    // ElementEnd (the run closing), not ElementStart of the hyperlink. Skip those
+    // closing or opening edges, and stop at the first text so a caret inside a word
+    // does not adopt a link further away.
+    private static Hyperlink? Neighbor(TextPointer pointer, LogicalDirection direction)
     {
-        var before = pointer.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.ElementEnd
-            ? pointer.GetAdjacentElement(LogicalDirection.Backward) as Hyperlink : null;
-        var after = pointer.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart
-            ? pointer.GetAdjacentElement(LogicalDirection.Forward) as Hyperlink : null;
-        if (before != null && after != null && !ReferenceEquals(before, after)) return null;
-        return before ?? after;
+        var cursor = pointer;
+        for (var step = 0; step < 8 && cursor != null; step++)
+        {
+            var context = cursor.GetPointerContext(direction);
+            if (context == TextPointerContext.Text || context == TextPointerContext.None) return null;
+            var entering = direction == LogicalDirection.Forward
+                ? context == TextPointerContext.ElementStart
+                : context == TextPointerContext.ElementEnd;
+            if (entering)
+                return cursor.GetAdjacentElement(direction) as Hyperlink;
+            var next = cursor.GetNextContextPosition(direction);
+            if (next == null || next.CompareTo(cursor) == 0) return null;
+            cursor = next;
+        }
+        return null;
     }
 
     public static IEnumerable<Hyperlink> Walk(InlineCollection inlines)
