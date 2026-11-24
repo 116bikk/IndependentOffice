@@ -197,17 +197,24 @@ public static partial class DocxStore
             return;
         }
         string? target = null;
-        if (!string.IsNullOrEmpty(link.Id?.Value))
+        var relationshipId = link.Id?.Value;
+        if (!string.IsNullOrEmpty(relationshipId))
         {
-            var relationship = part.HyperlinkRelationships.FirstOrDefault(item => item.Id == link.Id!.Value)
-                ?? part.ExternalRelationships.FirstOrDefault(item => item.Id == link.Id!.Value)
-                ?? throw new InvalidDataException("超链接关系丢失。");
-            if (!relationship.IsExternal || relationship.RelationshipType != HyperlinkRelationship)
+            // HyperlinkRelationship and ExternalRelationship are sibling types, so they cannot be combined with ??.
+            var hyperlinkRelationship = part.HyperlinkRelationships.FirstOrDefault(item => item.Id == relationshipId);
+            if (hyperlinkRelationship != null)
+                target = hyperlinkRelationship.Uri.OriginalString;
+            else
             {
-                PreserveElement(part, link, segments);
-                return;
+                var externalRelationship = part.ExternalRelationships.FirstOrDefault(item => item.Id == relationshipId)
+                    ?? throw new InvalidDataException("超链接关系丢失。");
+                if (!externalRelationship.IsExternal || externalRelationship.RelationshipType != HyperlinkRelationship)
+                {
+                    PreserveElement(part, link, segments);
+                    return;
+                }
+                target = externalRelationship.Uri.OriginalString;
             }
-            target = relationship.Uri.OriginalString;
             if (string.IsNullOrWhiteSpace(target)) throw new InvalidDataException("超链接目标为空。");
         }
         var anchor = string.IsNullOrEmpty(link.Anchor?.Value) ? null : link.Anchor!.Value;
