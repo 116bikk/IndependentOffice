@@ -53,10 +53,18 @@ public partial class MainWindow
             Hyperlink created;
             if (existing != null)
             {
-                var parent = existing.SiblingInlines ?? throw new InvalidOperationException("找不到这段超链接。");
-                created = Hyperlinks.Build(display, data, style);
-                parent.InsertBefore(existing, created);
-                parent.Remove(existing);
+                // GetPositionAtOffset(1) is inside the link text, so SelectedHyperlink
+                // already finds it. Removing that Hyperlink while the caret is inside
+                // makes WPF split the element and leave the other half linked.
+                var start = existing.ElementStart;
+                var end = existing.ElementEnd;
+                var outside = start.GetInsertionPosition(LogicalDirection.Backward) ?? start;
+                Editor.Selection.Select(outside, outside);
+                new TextRange(start, end).Text = "";
+                if (existing.Parent != null)
+                    (existing.SiblingInlines ?? throw new InvalidOperationException("找不到这段超链接。")).Remove(existing);
+                var position = Editor.Selection.Start.GetInsertionPosition(LogicalDirection.Forward) ?? Editor.Selection.Start;
+                created = Hyperlinks.Insert(display, data, style, position);
             }
             else
             {
