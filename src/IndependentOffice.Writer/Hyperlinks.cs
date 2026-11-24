@@ -180,6 +180,32 @@ public static class Hyperlinks
         return null;
     }
 
+    // The caret at a hyperlink edge often normalizes to the position just outside it.
+    // That position still belongs to the link for edit and right-click.
+    public static Hyperlink? At(FlowDocument document, TextPointer pointer)
+    {
+        return Containing(pointer) ?? Covering(document, pointer) ?? Adjacent(pointer);
+    }
+
+    public static Hyperlink? Covering(FlowDocument document, TextPointer pointer)
+    {
+        foreach (var paragraph in DocumentBridge.Paragraphs(document))
+            foreach (var link in Walk(paragraph.Inlines))
+                if (pointer.CompareTo(link.ContentStart) >= 0 && pointer.CompareTo(link.ContentEnd) <= 0)
+                    return link;
+        return null;
+    }
+
+    public static Hyperlink? Adjacent(TextPointer pointer)
+    {
+        var before = pointer.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.ElementEnd
+            ? pointer.GetAdjacentElement(LogicalDirection.Backward) as Hyperlink : null;
+        var after = pointer.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart
+            ? pointer.GetAdjacentElement(LogicalDirection.Forward) as Hyperlink : null;
+        if (before != null && after != null && !ReferenceEquals(before, after)) return null;
+        return before ?? after;
+    }
+
     public static IEnumerable<Hyperlink> Walk(InlineCollection inlines)
     {
         foreach (var inline in inlines)

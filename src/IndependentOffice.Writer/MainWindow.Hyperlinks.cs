@@ -20,14 +20,15 @@ public partial class MainWindow
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "超链接"); }
     }
 
-    internal Hyperlink? HyperlinkAt(TextPointer pointer) => Hyperlinks.Containing(pointer);
+    internal Hyperlink? HyperlinkAt(TextPointer pointer) => Hyperlinks.At(Editor.Document, pointer);
 
     internal Hyperlink? SelectedHyperlink()
     {
-        var start = Hyperlinks.Containing(Editor.Selection.Start);
+        if (Editor.Selection.IsEmpty)
+            return HyperlinkAt(Editor.CaretPosition) ?? (Editor.Selection.Start.CompareTo(Editor.CaretPosition) == 0 ? null : HyperlinkAt(Editor.Selection.Start));
+        var start = Hyperlinks.Containing(Editor.Selection.Start) ?? Hyperlinks.Covering(Editor.Document, Editor.Selection.Start);
         if (start == null) return null;
-        if (Editor.Selection.IsEmpty) return start;
-        var end = Hyperlinks.Containing(Editor.Selection.End);
+        var end = Hyperlinks.Containing(Editor.Selection.End) ?? Hyperlinks.Covering(Editor.Document, Editor.Selection.End);
         if (end == null && Editor.Selection.End.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.ElementEnd &&
             Editor.Selection.End.GetAdjacentElement(LogicalDirection.Backward) is Hyperlink adjacent)
             end = adjacent;
