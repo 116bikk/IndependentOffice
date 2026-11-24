@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -76,8 +77,45 @@ internal sealed class SlicePaginator : DocumentPaginator, IDocumentPaginatorSour
                 TileMode = TileMode.None
             };
             drawing.DrawRectangle(brush, null, new Rect(0, page.Padding.Top, page.WidthDip, height));
+            // A viewbox that starts inside a tall image often rasterizes only the
+            // image origin. Paint the continuation from the bitmap itself.
+            DrawImageContinuation(drawing, slice.Start, height);
         }
         return new System.Windows.Documents.DocumentPage(visual, paper, new Rect(paper), new Rect(paper));
+    }
+
+    private void DrawImageContinuation(DrawingContext drawing, double sliceStart, double sliceHeight)
+    {
+        if (live == null) return;
+        double sliceEnd = sliceStart + sliceHeight;
+        foreach (var box in DocumentBridge.Paragraphs(live).SelectMany(paragraph => paragraph.Inlines.OfType<InlineUIContainer>()))
+        {
+            if (box.Child is not Image image || image.Source is not BitmapSource source) continue;
+            if (source.PixelWidth < 1 || source.PixelHeight < 1) continue;
+            var rect = box.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            if (rect.IsEmpty || rect.Width < 1 || rect.Height < 1) continue;
+            double top = Math.Max(rect.Top, sliceStart);
+            double bottom = Math.Min(rect.Bottom, sliceEnd);
+            // The slice that contains the image origin is already in the viewbox.
+            if (bottom <= top + .5 || top <= rect.Top + .5) continue;
+            var frame = source;
+            if (!frame.IsFrozen)
+            {
+                var clone = frame.Clone();
+                clone.Freeze();
+                frame = clone;
+            }
+            double scale = frame.PixelHeight / rect.Height;
+            int srcY = (int)Math.Floor((top - rect.Top) * scale);
+            int srcBottom = (int)Math.Ceiling((bottom - rect.Top) * scale);
+            srcY = Math.Clamp(srcY, 0, frame.PixelHeight - 1);
+            srcBottom = Math.Clamp(Math.Max(srcBottom, srcY + 1), srcY + 1, frame.PixelHeight);
+            var crop = new CroppedBitmap(frame, new Int32Rect(0, srcY, frame.PixelWidth, srcBottom - srcY));
+            crop.Freeze();
+            drawing.PushClip(new RectangleGeometry(new Rect(0, page.Padding.Top, page.WidthDip, sliceHeight)));
+            drawing.DrawImage(crop, new Rect(rect.Left, page.Padding.Top + (top - sliceStart), rect.Width, bottom - top));
+            drawing.Pop();
+        }
     }
 
     public void Dispose()

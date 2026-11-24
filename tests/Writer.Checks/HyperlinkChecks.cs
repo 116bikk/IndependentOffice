@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,186 +14,6 @@ internal static class HyperlinkChecks
 {
     private static void Require(bool value, string message) { if (!value) throw new Exception(message); }
 
-    // Diagnostic only. Printed and flushed before the edit assertion can throw.
-    private static void DumpEditor(string stage, MainWindow window, Hyperlink? saved)
-    {
-        var text = new StringBuilder();
-        text.Append("HYPERLINK-DIAG stage=").Append(stage).Append('\n');
-        try
-        {
-            var document = window.Editor.Document;
-            var links = new List<Hyperlink>();
-            var paragraphIndex = 0;
-            foreach (var paragraph in DocumentBridge.Paragraphs(document))
-            {
-                text.Append(" paragraph=").Append(paragraphIndex).Append('\n');
-                DumpInlines(paragraph.Inlines, 0, links, text);
-                paragraphIndex++;
-            }
-            text.Append(" caret ").Append(DescribePointer(window.Editor.CaretPosition)).Append('\n');
-            text.Append(" selectionEmpty=").Append(window.Editor.Selection.IsEmpty ? "true" : "false");
-            text.Append(" start ").Append(DescribePointer(window.Editor.Selection.Start));
-            text.Append(" end ").Append(DescribePointer(window.Editor.Selection.End)).Append('\n');
-            Hyperlink? selected = null;
-            try { selected = window.SelectedHyperlink(); }
-            catch (Exception ex) { text.Append(" selectedHyperlink=threw:").Append(ex.GetType().Name).Append('\n'); }
-            if (selected == null) text.Append(" selectedHyperlink=null\n");
-            else text.Append(" selectedHyperlink=index:").Append(IndexOf(links, selected)).Append('\n');
-            text.Append(" savedLink=").Append(DescribeSaved(saved, document, links)).Append('\n');
-            try
-            {
-                var model = DocumentBridge.FromFlow(document);
-                var paragraphNumber = 0;
-                foreach (var paragraph in model.Paragraphs)
-                {
-                    text.Append(" modelParagraph=").Append(paragraphNumber).Append(" segments=").Append(paragraph.Segments.Count).Append('\n');
-                    string? previous = null;
-                    var group = 0;
-                    for (var i = 0; i < paragraph.Segments.Count; i++)
-                    {
-                        var segment = paragraph.Segments[i];
-                        var signature = LinkSignature(segment.Link);
-                        if (segment.Link != null && signature != previous) group++;
-                        if (segment.Link == null) previous = null;
-                        else previous = signature;
-                        text.Append("  segment[").Append(i).Append("] text=").Append(Show(segment.Text));
-                        text.Append(" bold=").Append(segment.Bold ? "true" : "false");
-                        text.Append(" italic=").Append(segment.Italic ? "true" : "false");
-                        text.Append(" underline=").Append(segment.Underline ? "true" : "false");
-                        text.Append(" font=").Append(Show(segment.FontFamily));
-                        text.Append(" size=").Append(segment.FontSizePoints.ToString("0.###", CultureInfo.InvariantCulture));
-                        text.Append(" linkGroup=").Append(segment.Link == null ? "none" : group.ToString(CultureInfo.InvariantCulture));
-                        text.Append(" link=").Append(signature).Append('\n');
-                    }
-                    paragraphNumber++;
-                }
-            }
-            catch (Exception ex)
-            {
-                text.Append(" model=threw:").Append(ex.GetType().Name).Append(' ').Append(Show(ex.Message)).Append('\n');
-            }
-        }
-        catch (Exception ex)
-        {
-            text.Append(" dump=threw:").Append(ex.GetType().Name).Append(' ').Append(Show(ex.Message)).Append('\n');
-        }
-        var output = text.ToString();
-        Console.Out.Write(output);
-        Console.Out.Flush();
-        Console.Error.Write(output);
-        Console.Error.Flush();
-    }
-
-    private static void DumpInlines(InlineCollection inlines, int depth, List<Hyperlink> links, StringBuilder text)
-    {
-        var index = 0;
-        var runGroup = 0;
-        string? previousKey = null;
-        foreach (var inline in inlines)
-        {
-            text.Append("  inline depth=").Append(depth).Append(" index=").Append(index);
-            text.Append(" type=").Append(inline.GetType().Name);
-            text.Append(" parent=").Append(inline.Parent?.GetType().Name ?? "null");
-            if (inline is Hyperlink link)
-            {
-                if (!links.Contains(link)) links.Add(link);
-                text.Append(" linkIndex=").Append(links.IndexOf(link));
-                text.Append(" navigate=").Append(Show(link.NavigateUri?.OriginalString));
-                text.Append(" target=").Append(ReadTarget(link)).Append('\n');
-                DumpInlines(link.Inlines, depth + 1, links, text);
-                previousKey = null;
-            }
-            else if (inline is Run run)
-            {
-                var key = RunKey(run);
-                if (previousKey != null && key != previousKey) runGroup++;
-                if (previousKey == null) runGroup = 0;
-                previousKey = key;
-                text.Append(" text=").Append(Show(run.Text));
-                text.Append(" runGroup=").Append(runGroup);
-                text.Append(' ').Append(key).Append('\n');
-            }
-            else if (inline is Span span)
-            {
-                text.Append('\n');
-                DumpInlines(span.Inlines, depth + 1, links, text);
-                previousKey = null;
-            }
-            else text.Append('\n');
-            index++;
-        }
-    }
-
-    private static string RunKey(Run run)
-    {
-        var underline = run.TextDecorations != null && run.TextDecorations.Any(item => item.Location == TextDecorationLocation.Underline);
-        return "bold=" + (run.FontWeight.ToOpenTypeWeight() >= 700 ? "true" : "false")
-            + " italic=" + (run.FontStyle == FontStyles.Italic || run.FontStyle == FontStyles.Oblique ? "true" : "false")
-            + " underline=" + (underline ? "true" : "false")
-            + " font=" + Show(run.FontFamily?.Source)
-            + " size=" + run.FontSize.ToString("0.###", CultureInfo.InvariantCulture);
-    }
-
-    private static string ReadTarget(Hyperlink link)
-    {
-        try
-        {
-            var data = Hyperlinks.Read(link);
-            return LinkSignature(data);
-        }
-        catch (Exception ex) { return "read-threw:" + ex.GetType().Name; }
-    }
-
-    private static string LinkSignature(HyperlinkData? link)
-    {
-        if (link == null) return "none";
-        return "kind=" + link.Kind
-            + " target=" + Show(link.Target)
-            + " anchor=" + Show(link.Anchor)
-            + " tooltip=" + Show(link.Tooltip)
-            + " history=" + (link.History ? "true" : "false")
-            + " frame=" + Show(link.TargetFrame)
-            + " docLocation=" + Show(link.DocLocation)
-            + " preservedText=" + Show(link.PreservedText)
-            + " preservedRel=" + Show(link.PreservedRelationshipTarget)
-            + " preservedMarkupChars=" + (link.PreservedMarkup?.Length ?? 0).ToString(CultureInfo.InvariantCulture);
-    }
-
-    private static string DescribeSaved(Hyperlink? saved, FlowDocument document, List<Hyperlink> links)
-    {
-        if (saved == null) return "none";
-        var parent = saved.Parent == null ? "null" : saved.Parent.GetType().Name;
-        var same = "unchecked";
-        try { same = saved.ElementStart.IsInSameDocument(document.ContentStart) ? "yes" : "no"; }
-        catch (Exception ex) { same = "threw:" + ex.GetType().Name; }
-        return "parent=" + parent + " inWalk=" + (links.Contains(saved) ? "yes" : "no") + " index=" + IndexOf(links, saved) + " sameDocument=" + same;
-    }
-
-    private static string DescribePointer(TextPointer pointer)
-    {
-        var parent = pointer.Parent;
-        var offset = "na";
-        var runText = "";
-        if (parent is Run run)
-        {
-            runText = run.Text;
-            try { offset = run.ContentStart.GetOffsetToPosition(pointer).ToString(CultureInfo.InvariantCulture); }
-            catch (Exception ex) { offset = "threw:" + ex.GetType().Name; }
-        }
-        return "parent=" + (parent?.GetType().Name ?? "null")
-            + " runText=" + Show(runText)
-            + " offset=" + offset
-            + " back=" + pointer.GetPointerContext(LogicalDirection.Backward)
-            + " fwd=" + pointer.GetPointerContext(LogicalDirection.Forward);
-    }
-
-    private static int IndexOf(List<Hyperlink> links, Hyperlink link)
-    {
-        for (var i = 0; i < links.Count; i++) if (ReferenceEquals(links[i], link)) return i;
-        return -1;
-    }
-
-    private static string Show(string? value) => value == null ? "" : value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
     private static string Json(TextDocument document) => JsonSerializer.Serialize(document);
     private static void Equal(TextDocument expected, TextDocument actual) => Require(Json(expected) == Json(actual), "Hyperlink document differs: " + Json(actual));
 
@@ -323,17 +141,12 @@ internal static class HyperlinkChecks
         var run = (Run)((Paragraph)window.Editor.Document.Blocks.FirstBlock).Inlines.FirstInline;
         window.Editor.Selection.Select(run.ContentStart.GetPositionAtOffset(1)!, run.ContentStart.GetPositionAtOffset(1)!);
         window.ApplyHyperlink("说明", "https://example.com/docs", "打开示例");
-        // Unproven premise, recorded here and not treated as a fix: more than one model
-        // segment with Link != null means a leftover second WPF Hyperlink. One hyperlink
-        // can also contain several runs, and the saved link reference can leave the tree.
-        DumpEditor("after-insert", window, null);
         var inserted = DocumentBridge.FromFlow(window.Editor.Document);
         Require(inserted.Paragraphs[0].Segments.Count == 3 && inserted.Paragraphs[0].Segments[0].Text == "前" && inserted.Paragraphs[0].Segments[2].Text == "后" &&
             inserted.Paragraphs[0].Segments[1].Link is { Kind: HyperlinkKind.Web, Target: "https://example.com/docs", Tooltip: "打开示例" } && inserted.Paragraphs[0].Segments[1].Text == "说明",
             "Inserting a hyperlink did not keep the surrounding Chinese text");
         Require(window.InsertMenuButton.ContextMenu.Items.OfType<MenuItem>().Any(item => item.Header as string == "超链接…"), "Insert menu is missing 超链接");
         Require(window.Editor.Undo(), "Hyperlink insert undo missing");
-        DumpEditor("after-undo", window, null);
         Equal(baseline, DocumentBridge.FromFlow(window.Editor.Document));
         Require(!window.Title.EndsWith(" *", StringComparison.Ordinal), "Insert undo did not return to a clean document");
         var rejected = false;
@@ -342,11 +155,8 @@ internal static class HyperlinkChecks
         Require(rejected && !window.Title.EndsWith(" *", StringComparison.Ordinal), "Invalid hyperlink target changed the clean document");
         Require(window.Editor.Redo(), "Hyperlink insert redo missing");
         var link = DocumentBridge.Paragraphs(window.Editor.Document).SelectMany(paragraph => paragraph.Inlines.OfType<Hyperlink>()).Single();
-        DumpEditor("after-redo", window, link);
         window.Editor.CaretPosition = link.ContentStart.GetPositionAtOffset(1) ?? link.ContentStart;
-        DumpEditor("after-caret", window, link);
         window.ApplyHyperlink("新说明", "mailto:editor@example.com");
-        DumpEditor("after-edit", window, link);
         var edited = DocumentBridge.FromFlow(window.Editor.Document);
         Require(edited.Paragraphs[0].Segments.Single(segment => segment.Link != null).Link is { Kind: HyperlinkKind.Mail } && edited.Paragraphs[0].Segments.Single(segment => segment.Link != null).Text == "新说明", "Editing the hyperlink did not replace the target and display text");
         Require(window.Editor.Undo(), "Hyperlink edit undo missing");
