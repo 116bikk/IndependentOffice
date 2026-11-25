@@ -140,6 +140,10 @@ static class Checks
         {
             results.AddRange(HyperlinkChecks.Run(root, mode == "hyperlinks-verify"));
         }
+        else if (mode == "headers-write" || mode == "headers-verify")
+        {
+            results.AddRange(HeaderFooterChecks.Run(root, mode == "headers-verify"));
+        }
         else if (mode == "pictures-write" || mode == "pictures-verify")
         {
             results.AddRange(PictureChecks.Run(root, mode == "pictures-verify"));

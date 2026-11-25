@@ -76,6 +76,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Hyperlink write checks failed' }
     Invoke-WriterChecks hyperlinks-verify evidence/writer/hyperlinks
     if ($LASTEXITCODE -ne 0) { throw 'Hyperlink reopen checks failed' }
+    Invoke-WriterChecks headers-write evidence/writer/headers
+    if ($LASTEXITCODE -ne 0) { throw 'Header write checks failed' }
+    Invoke-WriterChecks headers-verify evidence/writer/headers
+    if ($LASTEXITCODE -ne 0) { throw 'Header reopen checks failed' }
     Invoke-WriterChecks tables-write evidence/writer/tables
     if ($LASTEXITCODE -ne 0) { throw 'Table write checks failed' }
     Invoke-WriterChecks tables-verify evidence/writer/tables

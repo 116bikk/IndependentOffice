@@ -71,7 +71,7 @@ public static class DocumentBridge
         _ => Enumerable.Empty<Paragraph>() });
     public static FlowDocument Empty() => new(new Paragraph { Margin = new Thickness(0) }) { FontFamily = new("Microsoft YaHei"), FontSize = 18 };
     private static double Points(double dip) => double.IsNaN(dip) ? 0 : Math.Round(dip * 0.75 * 20) / 20;
-    public static TextDocument FromFlow(FlowDocument flow) => FromBlocks(flow.Blocks) with { Page = DocumentPage.Get(flow) };
+    public static TextDocument FromFlow(FlowDocument flow) => FromBlocks(flow.Blocks) with { Page = DocumentPage.Get(flow), Chrome = DocumentChrome.Get(flow) };
     internal static TextDocument FromBlocks(IEnumerable<Block> blocks)
     {
         var paragraphs = new List<DocumentBlock>();
@@ -225,6 +225,7 @@ public static class DocumentBridge
         }
         if (!flow.Blocks.Any()) flow.Blocks.Add(new Paragraph());
         DocumentPage.Set(flow, document.Page);
+        DocumentChrome.Set(flow, document.Chrome);
         return flow;
     }
     private static bool HasUnderline(Inline inline)

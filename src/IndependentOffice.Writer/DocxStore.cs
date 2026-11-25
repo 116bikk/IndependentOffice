@@ -25,7 +25,8 @@ public static partial class DocxStore
                     if (block is DocumentTable table) body.Append(WriteTable(part, table, ref pictureId));
                     else body.Append(WriteParagraph(part, (TextParagraph)block, ref pictureId));
                 }
-                body.Append(WritePage(document.Page));
+                if (document.Chrome != null) ValidateChrome(document.Chrome);
+                body.Append(WritePage(part, document.Page, document.Chrome));
                 part.Document = new W.Document(body); part.Document.Save();
             }
             File.Move(temp, full, true);
@@ -46,7 +47,7 @@ public static partial class DocxStore
             if (block is not W.Paragraph p) throw new NotSupportedException("不支持该正文块对象。");
             paragraphs.Add(ReadParagraph(package.MainDocumentPart!, p, numbering));
         }
-        return TextDocument.FromBlocks(paragraphs) with { Page = page, ImportNotice = UnmodeledPartsNotice(package) };
+        return TextDocument.FromBlocks(paragraphs) with { Page = page, Chrome = ReadChrome(package, body), ImportNotice = UnmodeledPartsNotice(package) };
     }
     private static W.Paragraph WriteParagraph(MainDocumentPart part, TextParagraph para, ref uint pictureId)
     {

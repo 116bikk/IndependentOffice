@@ -113,6 +113,7 @@ public partial class MainWindow
 
     private void ShowHyperlinkDialog(Hyperlink? link)
     {
+        if (BlockStoryObjects("插入超链接")) return;
         HyperlinkData? current = null;
         if (link != null)
         {

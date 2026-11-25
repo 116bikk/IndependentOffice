@@ -41,6 +41,7 @@ public partial class MainWindow
     }
     private void EquationClick(object sender,RoutedEventArgs e)
     {
+        if (BlockStoryObjects("插入公式")) return;
         var selected=SelectedEquation();var old=selected==null?new InlineEquation(EquationKind.Fraction,"a","b"):EquationCodec.FromInline(selected);
         var dialog=new Window {Owner=this,Title=selected==null?"插入公式":"编辑公式",Width=440,Height=470,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=System.Windows.Media.Brushes.WhiteSmoke};
         var panel=new StackPanel {Margin=new Thickness(24)};

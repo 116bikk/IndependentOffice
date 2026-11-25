@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         InitializeTypography();
         InitializePageControls();
         PagePresenter.PagesChanged += () => PageCountStatus.Text = $"第 {PagePresenter.CaretPage} / {PagePresenter.PageCount} 页";
+        InitializeStories();
         InitializeAssistant();
         InitializeResize();
         Editor.PreviewMouseLeftButtonDown += FormulaMouseDown;
@@ -115,14 +116,15 @@ public partial class MainWindow : Window
     private void UpdateFormattingState()
     {
         if (Editor == null || BoldButton == null || LeftButton == null || CenterButton == null || RightButton == null || JustifyButton == null || SelectionInfo == null) return;
-        var weight = Editor.Selection.GetPropertyValue(TextElement.FontWeightProperty);
+        var box = FormatTarget;
+        var weight = box.Selection.GetPropertyValue(TextElement.FontWeightProperty);
         BoldButton.IsChecked = weight is FontWeight fontWeight && fontWeight.ToOpenTypeWeight() >= 700;
-        var alignment = Editor.Selection.GetPropertyValue(Paragraph.TextAlignmentProperty);
+        var alignment = box.Selection.GetPropertyValue(Paragraph.TextAlignmentProperty);
         LeftButton.IsChecked = alignment is TextAlignment left && left == TextAlignment.Left;
         CenterButton.IsChecked = alignment is TextAlignment center && center == TextAlignment.Center;
         RightButton.IsChecked = alignment is TextAlignment right && right == TextAlignment.Right;
         JustifyButton.IsChecked = alignment is TextAlignment justify && justify == TextAlignment.Justify;
-        var count = CountCharacters(DocumentBridge.Text(Editor.Selection.Start, Editor.Selection.End));
+        var count = CountCharacters(DocumentBridge.Text(box.Selection.Start, box.Selection.End));
         SelectionInfo.Text = count > 0 ? $"已选择 {count:N0} 字符" : "";
         UpdateTypographyState();
         UpdateInspectorState();
@@ -265,6 +267,8 @@ public partial class MainWindow : Window
     }
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && storyActive && PagePresenter.StoryEditor.IsKeyboardFocusWithin)
+        { CloseStory(); e.Handled = true; return; }
         if (WorkspaceKey(e)) { e.Handled = true; return; }
         if (TableKey(e)) { e.Handled = true; return; }
         if (ListKey(e)) { e.Handled = true; return; }

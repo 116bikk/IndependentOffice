@@ -49,6 +49,7 @@ internal static class HyperlinkChecks
             Require(links.All(link => link.Attribute(r + "id") != null || link.Attribute(w + "anchor") != null), "Hyperlink is missing a target");
             Require(package.MainDocumentPart.HyperlinkRelationships.Any(item => item.Uri.OriginalString.Contains("example.com/docs", StringComparison.Ordinal)), "Web relationship missing");
             Require(package.MainDocumentPart.StyleDefinitionsPart?.Styles?.Elements<W.Style>().Any(style => style.StyleId?.Value == "Hyperlink") == true, "Hyperlink character style missing");
+            Require(!package.MainDocumentPart.HeaderParts.Any() && !package.MainDocumentPart.FooterParts.Any(), "A body document without headers gained a header or footer part");
             File.WriteAllText(Path.Combine(root, "hyperlink-authored.xml"), package.MainDocumentPart.Document.OuterXml);
         }
         results.Add("PASS: saved hyperlinks are schema-valid, use relationships or anchors, and define the Hyperlink character style");
@@ -189,16 +190,17 @@ internal static class HyperlinkChecks
         var noticeBytes = File.ReadAllBytes(notice);
         window.LoadDocument(notice);
         Require(noticeBytes.SequenceEqual(File.ReadAllBytes(notice)), "Opening a file with a header changed the original bytes");
-        Require(window.SaveState.Text.Contains("保存时创建副本", StringComparison.Ordinal) && window.SaveState.Text.Contains("页眉页脚", StringComparison.Ordinal) && window.SaveState.Text.Contains("脚注", StringComparison.Ordinal) && window.SaveState.Text.Contains("批注", StringComparison.Ordinal), "Import notice did not name the unmodeled stories");
+        Require(window.SaveState.Text.Contains("保存时创建副本", StringComparison.Ordinal) && window.SaveState.Text.Contains("脚注", StringComparison.Ordinal) && window.SaveState.Text.Contains("批注", StringComparison.Ordinal) && !window.SaveState.Text.Contains("页眉", StringComparison.Ordinal), "Import notice should keep footnotes and comments, and should not say the loaded header is dropped");
         var copy = Path.Combine(root, "hyperlink-notice-copy.docx");
         window.SaveDocument(copy);
         Require(noticeBytes.SequenceEqual(File.ReadAllBytes(notice)), "Saving the copy overwrote the imported original");
         using (var package = WordprocessingDocument.Open(copy, false))
         {
-            Require(!package.MainDocumentPart!.HeaderParts.Any() && package.MainDocumentPart.FootnotesPart == null && package.MainDocumentPart.WordprocessingCommentsPart == null, "The saved copy still claims to contain header, footnote or comment parts");
+            var headerText = string.Concat(package.MainDocumentPart!.HeaderParts.SelectMany(item => item.Header.Descendants<W.Text>().Select(text => text.Text)));
+            Require(headerText.Contains("页眉文字", StringComparison.Ordinal) && package.MainDocumentPart.FootnotesPart == null && package.MainDocumentPart.WordprocessingCommentsPart == null, "The saved copy dropped the header or still claims footnote or comment parts");
             Require(package.MainDocumentPart.HyperlinkRelationships.Any(item => item.Uri.OriginalString.Contains("example.com/docs", StringComparison.Ordinal)), "The saved copy lost the body hyperlink");
         }
-        results.Add("PASS: headers, footnotes and comments stay out of the saved copy, the original file is unchanged, and the body hyperlink remains");
+        results.Add("PASS: a simple header is kept, footnotes and comments stay out of the saved copy, the original file is unchanged, and the body hyperlink remains");
 
         foreach (var (name, write) in new (string, Action<string>)[] { ("page-field.docx", WritePageField), ("revision-paragraph.docx", WriteDeletedParagraph), ("link-drawing.docx", WriteLinkDrawing), ("styled-run.docx", WriteStyledRun), ("auto-table.docx", WriteAutoTable) })
         {
@@ -340,7 +342,11 @@ internal static class HyperlinkChecks
         comments.Comments = new W.Comments(new W.Comment(new W.Paragraph(new W.Run(new W.Text("一条批注")))) { Author = "甲", Id = "1" });
         comments.Comments.Save();
         var rel = main.AddHyperlinkRelationship(new Uri("https://example.com/docs"), true);
-        main.Document = new W.Document(new W.Body(new W.Paragraph(new W.Hyperlink(new W.Run(new W.Text("正文链接"))) { Id = rel.Id })));
+        var section = new W.SectionProperties(
+            new W.HeaderReference { Type = W.HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
+            new W.PageSize { Width = 11906, Height = 16838 },
+            new W.PageMargin { Left = 1020, Top = 960, Right = 1020, Bottom = 1080, Header = 720, Footer = 720, Gutter = 0 });
+        main.Document = new W.Document(new W.Body(new W.Paragraph(new W.Hyperlink(new W.Run(new W.Text("正文链接"))) { Id = rel.Id }), section));
         main.Document.Save();
     }
 

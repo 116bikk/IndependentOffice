@@ -17,6 +17,7 @@ public partial class MainWindow
     }
     internal void InsertTable(int rows, int columns)
     {
+        if (BlockStoryObjects("插入表格")) return;
         var width = TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document));
         var table = TableBridge.ToFlow(TableBridge.Create(rows, columns, width), width);
         var paragraph = Editor.Selection.Start.Paragraph;

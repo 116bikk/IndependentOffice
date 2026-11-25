@@ -5,12 +5,17 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
 namespace IndependentOffice.Writer;
 
-internal sealed record RecoveryDocument(string Name, string? Source, int Group, PageLayout Page, List<DocumentBlock> Blocks);
+internal sealed record RecoveryDocument(string Name, string? Source, int Group, PageLayout Page, List<DocumentBlock> Blocks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SectionChrome? Chrome { get; init; }
+}
 internal sealed record RecoverySnapshot(int Version, DateTimeOffset UpdatedUtc, bool NormalExit, List<string> Groups, List<RecoveryDocument> Documents, int Active);
 internal static class RecoveryStore
 {
@@ -116,7 +121,7 @@ internal sealed class WorkspaceRecovery : IDisposable
         var active=Array.FindIndex(documents,d=>d.Window.IsActive);
         return new(1,DateTimeOffset.UtcNow,normalExit,workspace.Groups.Select(g=>g.Name).ToList(),documents.Select(d=> {
             var model=DocumentBridge.FromFlow(d.Window.Editor.Document);
-            return new RecoveryDocument(d.Window.DocumentName.Text,d.Window.WorkspaceFile,workspace.Groups.ToList().IndexOf(d.Group),model.Page,model.Blocks);
+            return new RecoveryDocument(d.Window.DocumentName.Text,d.Window.WorkspaceFile,workspace.Groups.ToList().IndexOf(d.Group),model.Page,model.Blocks) { Chrome = model.Chrome };
         }).ToList(),Math.Max(0,active));
     }
     internal void Flush(RecoverySnapshot snapshot)

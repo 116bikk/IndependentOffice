@@ -31,6 +31,7 @@ public partial class MainWindow
     }
     internal void InsertPicture(string fileName)
     {
+        if (BlockStoryObjects("插入图片")) return;
         var picture = PictureCodec.Load(fileName); // Read/validate fully before touching selection.
         Editor.BeginChange();
         try { Editor.Selection.Text = "";

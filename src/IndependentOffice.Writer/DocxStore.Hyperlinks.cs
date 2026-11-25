@@ -23,16 +23,11 @@ public static partial class DocxStore
         var main = package.MainDocumentPart;
         if (main == null) return null;
         var pending = new List<string>();
-        if (main.HeaderParts.Any(header => HasStory(header.Header)) || main.FooterParts.Any(footer => HasStory(footer.Footer)))
-            pending.Add("页眉页脚");
         if (HasBodyNotes(main.FootnotesPart?.Footnotes)) pending.Add("脚注");
         if (HasBodyNotes(main.EndnotesPart?.Endnotes)) pending.Add("尾注");
         if (main.WordprocessingCommentsPart?.Comments?.Elements<W.Comment>().Any() == true) pending.Add("批注");
         return pending.Count == 0 ? null : "未载入" + string.Join("、", pending) + "，保存副本时不会写入";
     }
-
-    private static bool HasStory(OpenXmlElement? root) =>
-        root != null && (root.Descendants<W.Text>().Any(text => text.Text.Any(character => !char.IsWhiteSpace(character))) || root.Descendants<W.Drawing>().Any());
 
     private static bool HasBodyNotes(OpenXmlElement? root)
     {
