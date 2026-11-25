@@ -239,9 +239,9 @@
         <TextBlock Text="B" FontFamily="Segoe UI" FontWeight="Bold" FontSize="18"/>
        </ToggleButton><ToggleButton x:Name="ItalicButton" Style="{StaticResource Format}" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=Editor}" ToolTip="斜体 · Ctrl+I" AutomationProperties.Name="斜体"><TextBlock Text="I" FontFamily="Segoe UI" FontStyle="Italic" FontSize="16"/></ToggleButton><ToggleButton x:Name="UnderlineButton" Style="{StaticResource Format}" Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=Editor}" ToolTip="下划线 · Ctrl+U" AutomationProperties.Name="下划线"><TextBlock Text="U" FontFamily="Segoe UI" TextDecorations="Underline" FontSize="15"/></ToggleButton><Border Style="{StaticResource Divider}"/><ToggleButton x:Name="LeftButton" Style="{StaticResource Format}" Command="EditingCommands.AlignLeft" CommandTarget="{Binding ElementName=Editor}" ToolTip="左对齐 · Ctrl+L" AutomationProperties.Name="左对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource LeftIcon}"/></ToggleButton><ToggleButton x:Name="CenterButton" Style="{StaticResource Format}" Command="EditingCommands.AlignCenter" CommandTarget="{Binding ElementName=Editor}" ToolTip="居中 · Ctrl+E" AutomationProperties.Name="居中"><Path Style="{StaticResource Glyph}" Data="{StaticResource CenterIcon}"/></ToggleButton><ToggleButton x:Name="RightButton" Style="{StaticResource Format}" Command="EditingCommands.AlignRight" CommandTarget="{Binding ElementName=Editor}" ToolTip="右对齐 · Ctrl+R" AutomationProperties.Name="右对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource RightIcon}"/></ToggleButton>
 <ToggleButton x:Name="JustifyButton" Style="{StaticResource Format}" Command="EditingCommands.AlignJustify" CommandTarget="{Binding ElementName=Editor}" ToolTip="两端对齐 · Ctrl+J" AutomationProperties.Name="两端对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource JustifyIcon}"/></ToggleButton>        <Border Style="{StaticResource Divider}"/>
-        <Button Style="{StaticResource Action}" Click="OpenInsertMenu" Padding="8,8" AutomationProperties.Name="插入">
+        <Button x:Name="InsertMenuButton" Style="{StaticResource Action}" Click="OpenInsertMenu" Padding="8,8" AutomationProperties.Name="插入">
          <StackPanel Orientation="Horizontal"><TextBlock Text="▧  插入"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel>
-         <Button.ContextMenu><ContextMenu><MenuItem Header="图片…" Click="InsertPictureClick"/><MenuItem Header="表格…" Click="InsertTableClick"/><MenuItem Header="公式…" Click="EquationClick"/></ContextMenu></Button.ContextMenu>
+         <Button.ContextMenu><ContextMenu><MenuItem Header="图片…" Click="InsertPictureClick"/><MenuItem Header="表格…" Click="InsertTableClick"/><MenuItem Header="公式…" Click="EquationClick"/><MenuItem Header="超链接…" Click="InsertHyperlinkClick" InputGestureText="Ctrl+K"/><Separator/><MenuItem Header="页眉" Click="EditHeaderClick"/><MenuItem Header="页脚" Click="EditFooterClick"/><MenuItem Header="页码" Click="InsertPageNumberClick"/></ContextMenu></Button.ContextMenu>
         </Button>
         <Border Style="{StaticResource Divider}"/>
                 <Button x:Name="PaperToolbarButton" Style="{StaticResource Action}" Click="PaperToolbarClick" Padding="8,8" AutomationProperties.Name="纸张样式" ToolTip="纸张尺寸与方向"><StackPanel Orientation="Horizontal"><TextBlock Text="纸张样式"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel><Button.ContextMenu><ContextMenu/></Button.ContextMenu></Button>
@@ -255,7 +255,7 @@
       <Border.Effect><DropShadowEffect Color="{DynamicResource Color6C7D99}" BlurRadius="22" ShadowDepth="3" Opacity="0.16"/></Border.Effect>
       <local:PagedEditorPresenter x:Name="PagePresenter"><Grid>
        <AdornerDecorator>
-       <RichTextBox x:Name="Editor" Foreground="Black" CaretBrush="Black" Padding="68,64,68,72" MinHeight="0" BorderThickness="0" Background="Transparent" Loaded="EditorLoaded"
+       <RichTextBox x:Name="Editor" Foreground="Black" CaretBrush="Black" Padding="68,64,68,72" MinHeight="0" BorderThickness="0" Background="Transparent" Loaded="EditorLoaded" ContextMenuOpening="EditorContextMenuOpening"
         FontFamily="Microsoft YaHei" FontSize="18" AcceptsTab="True" AcceptsReturn="True" IsDocumentEnabled="True" IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
         TextChanged="EditorChanged" SelectionChanged="EditorSelectionChanged" AutomationProperties.Name="文档正文"/>
        </AdornerDecorator>
@@ -280,7 +280,7 @@
         <TextBlock x:Name="AiStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11" Margin="4,0,4,10" Text="仅发送你的提问；不会自动发送文档。"/>
         <Border CornerRadius="18" Background="{DynamicResource BrushECF0F7}" BorderBrush="{DynamicResource BrushDDE4EE}" BorderThickness="1" Padding="12,10"><StackPanel>
          <TextBox x:Name="AiPrompt" Background="Transparent" Foreground="{DynamicResource Brush202D43}" BorderThickness="0" Padding="2,4" MinHeight="68" MaxHeight="144" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="12000" FontSize="14" PreviewKeyDown="AiPromptKeyDown" AutomationProperties.Name="AI 输入"/>
-         <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><CheckBox Style="{StaticResource ChatContextChoice}" x:Name="AiIncludeSelection" HorizontalAlignment="Left" Content="附带选区" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" ToolTip="勾选后附带当前选中文字；历史中已发送的选区仍会用于续聊，新对话可清除上下文。"/><Button x:Name="AiStop" Grid.Column="1" Style="{StaticResource Action}" Content="停止" Click="AiStopClick" IsEnabled="False" Padding="8,6"/><Button x:Name="AiSend" Grid.Column="2" Style="{StaticResource Primary}" Content="发送 ↑" Click="AiSendClick" Padding="14,8"/></Grid>
+         <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><CheckBox Style="{StaticResource ChatContextChoice}" x:Name="AiIncludeSelection" Content="附带选区" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" ToolTip="勾选后附带当前选中文字；历史中已发送的选区仍会用于续聊，新对话可清除上下文。"/><CheckBox Style="{StaticResource ChatContextChoice}" x:Name="AiWeb" Content="联网" Margin="10,0,0,0" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" ToolTip="勾选后，发送前检索公开网页，并在回复下列出来源。API Key 只发给已配置的对话接口，不会附在搜索或网页请求上。默认关闭。"/></StackPanel><Button x:Name="AiStop" Grid.Column="1" Style="{StaticResource Action}" Content="停止" Click="AiStopClick" IsEnabled="False" Padding="8,6"/><Button x:Name="AiSend" Grid.Column="2" Style="{StaticResource Primary}" Content="发送 ↑" Click="AiSendClick" Padding="14,8"/></Grid>
         </StackPanel></Border>
         <TextBlock Text="Ctrl+Enter 发送 · Enter 换行" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,8,0,0"/>
        </StackPanel>
@@ -322,6 +322,11 @@
           <MenuItem Header="删除当前行" Tag="{x:Static local:TableEdit.DeleteRow}" Click="TableEditClick"/>
           <MenuItem Header="删除当前列" Tag="{x:Static local:TableEdit.DeleteColumn}" Click="TableEditClick"/>
           <MenuItem Header="删除整个表格" Tag="{x:Static local:TableEdit.DeleteTable}" Click="TableEditClick"/>
+          <Separator/>
+          <MenuItem Header="表格与正文同宽" Tag="fit" Click="FitTableClick"/>
+          <MenuItem Header="表格左对齐" Tag="{x:Static local:TableAlignment.Left}" Click="TableAlignClick"/>
+          <MenuItem Header="表格居中" Tag="{x:Static local:TableAlignment.Center}" Click="TableAlignClick"/>
+          <MenuItem Header="表格右对齐" Tag="{x:Static local:TableAlignment.Right}" Click="TableAlignClick"/>
          </ContextMenu>
         </Button.ContextMenu>
        </Button></StackPanel>
@@ -341,6 +346,7 @@
      <DockPanel Margin="0,0,0,24">
       <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="CloseWorkspaceClick" Content="返回正文 ×"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="HibernateWorkspaceClick" Content="保留工作区并退出" ToolTip="加密保留所有文档与未保存编辑，下次启动恢复；不写入原文件" Margin="0,0,12,0"/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Click="ManageRecoveryBackupsClick" Content="恢复备份管理" ToolTip="查看、删除或清理本机恢复副本。已恢复备份可留到下次启动再选择，不覆盖当前文档" Margin="0,0,12,0"/>
       <StackPanel><TextBlock Text="文档工作区" FontSize="27" FontWeight="SemiBold"/><TextBlock Text="按任务分组，保留每份文档的编辑状态。Ctrl+Tab 快速切换。" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/></StackPanel>
      </DockPanel>
      <Grid Grid.Row="1">

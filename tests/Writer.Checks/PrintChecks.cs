@@ -11,6 +11,10 @@ internal static class PrintChecks
         var owner=new MainWindow(); new WindowInteropHelper(owner).EnsureHandle();
         var before=JsonSerializer.Serialize(DocumentBridge.FromFlow(owner.Editor.Document));
         var model=new TextDocument(Enumerable.Range(1,150).Select(i=>new TextParagraph(ParagraphAlignment.Left,new(){new($"分页验证第{i}段：中文内容保持。",false)},SpaceAfter:12)).ToList());
+        var configured=DocumentBridge.ToFlow(model); PageFlow.Configure(configured, model.Page);
+        double body=model.Page.WidthDip-model.Page.Padding.Left-model.Page.Padding.Right;
+        if(Math.Abs(configured.ColumnWidth-body)>.01 || configured.PagePadding!=model.Page.Padding)
+            throw new Exception("Print column width is not the editor body width");
         DocxStore.Save(System.IO.Path.Combine(root,"print-long.docx"),model);
         owner.Foreground=System.Windows.Media.Brushes.White;
         var preview=new PrintPreviewWindow(owner,model);
@@ -69,7 +73,50 @@ internal static class PrintChecks
             bool rejected=false; try{new PrintPaginator(paginator,sheet,printable,pair.Item1,pair.Item2);}catch(ArgumentException){rejected=true;}
             if(!rejected)throw new Exception("Invalid page range accepted");
         }
-        preview.Close(); owner.Close();
+        using(var sliced=new SlicePaginator(model))
+        {
+            sliced.ComputePageCount();
+            var layout=new EditablePageLayout(model);
+            if(sliced.PageCount!=layout.Pages.Count || sliced.PageCount!=paginator.PageCount || preview.Pages.PageCount!=sliced.PageCount)
+                throw new Exception($"Long sample page count changed: slice {sliced.PageCount}, map {layout.Pages.Count}, preview {paginator.PageCount}/{preview.Pages.PageCount}");
+            var actual=PageSlicePlanner.SliceText(sliced.MeasuredDocument, sliced.Slices).Select(Compact).ToList();
+            var expected=layout.Pages.Select(p=>Compact(DocumentBridge.Text(p.Start, p.End))).ToList();
+            if(actual.Count!=expected.Count)throw new Exception("Long sample slice text count differs");
+            for(int i=0;i<expected.Count;i++)
+            {
+                if(actual[i]==expected[i])continue;
+                static string Brief(string text)=>text.Length<=48?text:text[..48];
+                throw new Exception($"Long sample page {i+1} text changed. Slice '{Brief(actual[i])}' print '{Brief(expected[i])}'");
+            }
+            using(var first=sliced.GetPage(0))
+            {
+                if(first.Size!=new Size(model.Page.WidthDip, model.Page.HeightDip))throw new Exception("Slice page size is not the document paper");
+                var glyphs=string.Concat(PdfTextCollector.Collect(first.Visual).OrderBy(f=>f.Bounds.Top).ThenBy(f=>f.Bounds.Left).Select(f=>f.Text));
+                if(!glyphs.Contains("分页验证第1段") || glyphs.Contains("分页验证第150段"))
+                    throw new Exception("First slice page text layer is not limited to its own paragraphs");
+            }
+            using(var secondPage=sliced.GetPage(1))
+            {
+                var glyphs=string.Concat(PdfTextCollector.Collect(secondPage.Visual).OrderBy(f=>f.Bounds.Top).ThenBy(f=>f.Bounds.Left).Select(f=>f.Text));
+                if(glyphs.Length==0 || glyphs.Contains("分页验证第1段"))
+                    throw new Exception("Second slice page lost its own text or repeated page 1");
+            }
+            var sliceRange=new PrintPaginator(sliced,sheet,printable,2,3);
+            using(var output=sliceRange.GetPage(0))
+            {
+                var drawing=System.Windows.Media.VisualTreeHelper.GetDrawing(output.Visual);
+                IEnumerable<System.Windows.Media.GeometryDrawing> Shapes(System.Windows.Media.Drawing current)=>
+                    current is System.Windows.Media.GeometryDrawing shape ? new[]{shape} :
+                    current is System.Windows.Media.DrawingGroup group ? group.Children.SelectMany(Shapes) : Enumerable.Empty<System.Windows.Media.GeometryDrawing>();
+                var brush=(System.Windows.Media.VisualBrush)Shapes(drawing).Single().Brush;
+                using var expectedPage=sliced.GetPage(1);
+                var actualText=string.Concat(PdfTextCollector.Collect(brush.Visual).Select(f=>f.Text));
+                var expectedText=string.Concat(PdfTextCollector.Collect(expectedPage.Visual).Select(f=>f.Text));
+                if(actualText.Length==0 || actualText!=expectedText)throw new Exception("Slice print range did not map to source page 2");
+            }
+            if(sliced.PageSize!=new Size(model.Page.WidthDip, model.Page.HeightDip))throw new Exception("Print scaling repaginated slice source");
+        }
+        preview.Close(); fitPreview.Close(); owner.Close();
         var split=new TextDocument(new(){new(ParagraphAlignment.Left,new(){new("第一页",false)}),new(ParagraphAlignment.Left,new(){new("第二页",true)},PageBreakBefore:true)});
         var splitPath=System.IO.Path.Combine(root,"paragraph-page-break.docx"); DocxStore.Save(splitPath,split);
         var restored=DocxStore.Load(splitPath);
@@ -90,6 +137,8 @@ internal static class PrintChecks
         edit.Close();
         return new(){"PASS: independent Chinese multi-page print preview honors document paper dimensions without changing editor content",
             "PASS: print range, shrink-to-fit, printable margins and invalid-page guards preserve source pagination",
+            "PASS: long Chinese print sample keeps its page count and page text when tall objects continue onto later pages",
             "PASS: paragraph-before page break persists through DOCX, validates schema and yields two true pages"};
     }
+    private static string Compact(string value)=>string.Concat(value.Where(c=>!char.IsWhiteSpace(c)));
 }

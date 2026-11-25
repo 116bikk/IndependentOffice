@@ -15,8 +15,14 @@ public partial class MainWindow
     private bool replacing;
     private SearchHighlightAdorner? searchHighlight;
 
+    private bool hyperlinkNavigateHooked;
     private void EditorLoaded(object sender, RoutedEventArgs e)
     {
+        if (!hyperlinkNavigateHooked)
+        {
+            hyperlinkNavigateHooked = true;
+            Editor.AddHandler(Hyperlink.RequestNavigateEvent, new System.Windows.Navigation.RequestNavigateEventHandler(OnHyperlinkNavigate));
+        }
         EnsureResizeOverlay();
         if (searchHighlight != null) return;
         var layer = AdornerLayer.GetAdornerLayer(Editor);

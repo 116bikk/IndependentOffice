@@ -27,7 +27,7 @@ public partial class MainWindow
         updatingTypography = true;
         try
         {
-            var selection = Editor.Selection;
+            var selection = FormatTarget.Selection;
             ItalicButton.IsChecked = selection.GetPropertyValue(TextElement.FontStyleProperty) is FontStyle style && style != FontStyles.Normal;
             var decorations = selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
             UnderlineButton.IsChecked = decorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true;
@@ -41,16 +41,16 @@ public partial class MainWindow
     {
         if (!double.IsFinite(points) || points < 1 || points > 400 || Math.Abs(points * 2 - Math.Round(points * 2)) > 0.00001)
         { TypographyStatus.Text = "字号需为 1–400 磅，步长 0.5"; return false; }
-        Editor.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, points * 4 / 3);
-        TypographyStatus.Text = "文字 · 字号单位：磅"; Editor.Focus(); UpdateTypographyState(); return true;
+        FormatTarget.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, points * 4 / 3);
+        TypographyStatus.Text = "文字 · 字号单位：磅"; FormatTarget.Focus(); UpdateTypographyState(); return true;
     }
     internal bool ApplyFontFamily(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) { TypographyStatus.Text = "请选择或输入字体名称"; return false; }
         try
         {
-            Editor.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(name.Trim()));
-            TypographyStatus.Text = "文字 · 缺失字体使用系统替代"; Editor.Focus(); UpdateTypographyState(); return true;
+            FormatTarget.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(name.Trim()));
+            TypographyStatus.Text = "文字 · 缺失字体使用系统替代"; FormatTarget.Focus(); UpdateTypographyState(); return true;
         }
         catch (ArgumentException) { TypographyStatus.Text = "字体名称无效"; return false; }
     }

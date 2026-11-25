@@ -5,12 +5,17 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
 namespace IndependentOffice.Writer;
 
-internal sealed record RecoveryDocument(string Name, string? Source, int Group, PageLayout Page, List<DocumentBlock> Blocks);
+internal sealed record RecoveryDocument(string Name, string? Source, int Group, PageLayout Page, List<DocumentBlock> Blocks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SectionChrome? Chrome { get; init; }
+}
 internal sealed record RecoverySnapshot(int Version, DateTimeOffset UpdatedUtc, bool NormalExit, List<string> Groups, List<RecoveryDocument> Documents, int Active);
 internal static class RecoveryStore
 {
@@ -52,16 +57,31 @@ internal static class RecoveryStore
     internal static List<(string File,RecoverySnapshot Snapshot)> ListAvailable(string root,out int skipped)
     {
         skipped=0; var result=new List<(string,RecoverySnapshot)>();
+        try { RecoveryBackups.CleanupUnused(root,null); }
+        catch { /* Leftover cleanup must not block the startup list. */ }
         if(!Directory.Exists(root)) return result;
-        foreach(var file in Directory.EnumerateFiles(root,"*.session").OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
+        foreach(var file in Directory.EnumerateFiles(root,"*.session").Where(file=>!RecoveryBackups.IsArchivedName(Path.GetFileName(file))).OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
         {
+            var lockPath=Path.ChangeExtension(file,"lock");
+            FileStream? lease=null;
             try {
-                using var lease=new FileStream(Path.ChangeExtension(file,"lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-                var snapshot=Load(file); if(snapshot.Documents.Count>0) result.Add((file,snapshot));
+                if(RecoveryBackups.IsUnsafeToOpen(lockPath)) continue;
+                lease=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+                var snapshot=Load(file);
+                if(snapshot.Documents.Count>0) result.Add((file,snapshot));
+                else RecoveryBackups.TryDeleteEmptySession(file);
             }
             catch(IOException) { /* Busy sessions are never offered. */ }
             catch(Exception ex) when(ex is UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException or ArgumentException) { skipped++; }
+            finally {
+                if(lease!=null) {
+                    try { lease.Dispose(); } catch { /* The offer decision already stands. */ }
+                    try { RecoveryBackups.TryDeleteReleasedLock(lockPath,out _); } catch { /* The next sweep retries a lock that is still there. */ }
+                }
+            }
         }
+        try { RecoveryBackups.SweepReleasedLocks(root); }
+        catch { /* Released locks that remain are retried the next time the directory is opened. */ }
         return result.OrderByDescending(s=>s.Item2.UpdatedUtc).ToList();
     }
 }
@@ -71,6 +91,7 @@ internal sealed class WorkspaceRecovery : IDisposable
     private readonly DocumentWorkspace workspace;
     private readonly FileStream lease;
     private readonly DispatcherTimer timer=new() {Interval=TimeSpan.FromSeconds(10)};
+    private readonly object gate=new();
     private Task pending=Task.CompletedTask;
     private bool disposed;
     internal string FileName {get;}
@@ -81,9 +102,13 @@ internal sealed class WorkspaceRecovery : IDisposable
         FileName=Path.Combine(root,Guid.NewGuid().ToString("N")+".session");
         lease=new FileStream(Path.ChangeExtension(FileName,"lock"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
         timer.Tick+=async(_,_)=> {
-            if(disposed || Suspended || !pending.IsCompleted || workspace.Documents.Count==0) return;
+            var write=Task.CompletedTask;
+            lock(gate) {
+                if(disposed || Suspended || !pending.IsCompleted || workspace.Documents.Count==0) return;
+                var snapshot=Capture(false); write=pending=Task.Run(()=>RecoveryStore.Save(FileName,snapshot));
+            }
             try {
-                var snapshot=Capture(false); pending=Task.Run(()=>RecoveryStore.Save(FileName,snapshot)); await pending;
+                await write;
                 if(!disposed) Status("恢复副本已更新 · "+DateTime.Now.ToString("HH:mm:ss"));
             }
             catch(Exception ex) { if(!disposed) Status("恢复副本未更新："+SafeError(ex)); }
@@ -96,7 +121,7 @@ internal sealed class WorkspaceRecovery : IDisposable
         var active=Array.FindIndex(documents,d=>d.Window.IsActive);
         return new(1,DateTimeOffset.UtcNow,normalExit,workspace.Groups.Select(g=>g.Name).ToList(),documents.Select(d=> {
             var model=DocumentBridge.FromFlow(d.Window.Editor.Document);
-            return new RecoveryDocument(d.Window.DocumentName.Text,d.Window.WorkspaceFile,workspace.Groups.ToList().IndexOf(d.Group),model.Page,model.Blocks);
+            return new RecoveryDocument(d.Window.DocumentName.Text,d.Window.WorkspaceFile,workspace.Groups.ToList().IndexOf(d.Group),model.Page,model.Blocks) { Chrome = model.Chrome };
         }).ToList(),Math.Max(0,active));
     }
     internal void Flush(RecoverySnapshot snapshot)
@@ -118,5 +143,13 @@ internal sealed class WorkspaceRecovery : IDisposable
     }
     private void Status(string text) { foreach(var item in workspace.Documents) {item.Window.WorkspaceStatus.Text=text; item.Window.RecoveryStatus.Text=text;} }
     internal static string SafeError(Exception ex) => ex is InvalidDataException ? ex.Message : "请检查本机存储空间或权限。";
-    public void Dispose() { if(disposed)return; disposed=true; timer.Stop(); lease.Dispose(); }
+    public void Dispose()
+    {
+        lock(gate) { if(disposed)return; disposed=true; timer.Stop(); }
+        try { pending.GetAwaiter().GetResult(); } catch { /* Release the lease even when the last checkpoint failed. */ }
+        var root=Path.GetDirectoryName(FileName);
+        try { lease.Dispose(); } catch { /* Still try to remove a lock the handle no longer needs. */ }
+        try { RecoveryBackups.ReleaseOwnLease(FileName); } catch { /* One leftover file must not tear down the process. */ }
+        try { if(!string.IsNullOrWhiteSpace(root)) RecoveryBackups.CleanupUnused(root,null); } catch { /* A directory sweep must not tear down the process. */ }
+    }
 }

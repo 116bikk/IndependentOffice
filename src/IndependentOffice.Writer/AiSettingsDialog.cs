@@ -40,7 +40,7 @@ internal sealed class AiSettingsDialog : Window
         AutomationProperties.SetName(Model,"模型名称"); fields.Children.Add(Model);
         Label(fields,"完整 Chat Completions 地址"); Endpoint.Style=(Style)owner.FindResource("Field");
         AutomationProperties.SetName(Endpoint,"API 地址"); fields.Children.Add(Endpoint);
-        Label(panel,"仅点击发送时连接服务商；勾选后才附带选区。通义千问预设使用中国内地接口，需对应地域的 API Key。调用费用由服务商计费。");
+        Label(panel,"仅点击发送时连接服务商；勾选后才附带选区。侧栏的“联网”默认关闭，开启后才会检索公开网页，且不会把 API Key 发给搜索网站。通义千问预设使用中国内地接口，需对应地域的 API Key。调用费用由服务商计费。");
         var error=new TextBlock { TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,8,0,10) }; panel.Children.Add(error);
         var buttons=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right }; panel.Children.Add(buttons);
         buttons.Children.Add(new Button { Content="取消", IsCancel=true, Style=(Style)owner.FindResource("Action") });

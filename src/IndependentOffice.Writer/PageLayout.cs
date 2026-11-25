@@ -40,3 +40,11 @@ internal static class DocumentPage
     internal static PageLayout Get(FlowDocument document) => (PageLayout)document.GetValue(LayoutProperty);
     internal static void Set(FlowDocument document, PageLayout page) => document.SetValue(LayoutProperty, page);
 }
+
+internal static class DocumentChrome
+{
+    private static readonly DependencyProperty ChromeProperty = DependencyProperty.RegisterAttached(
+        "Chrome", typeof(SectionChrome), typeof(DocumentChrome), new FrameworkPropertyMetadata(null));
+    internal static SectionChrome? Get(FlowDocument document) => (SectionChrome?)document.GetValue(ChromeProperty);
+    internal static void Set(FlowDocument document, SectionChrome? chrome) => document.SetValue(ChromeProperty, chrome);
+}

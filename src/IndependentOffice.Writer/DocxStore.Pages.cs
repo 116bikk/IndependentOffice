@@ -3,17 +3,24 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
 namespace IndependentOffice.Writer;
 
 public static partial class DocxStore
 {
-    private static W.SectionProperties WritePage(PageLayout page) => new(
-        new W.PageSize { Width = (uint)page.WidthTwips, Height = (uint)page.HeightTwips,
-            Orient = page.WidthTwips > page.HeightTwips ? W.PageOrientationValues.Landscape : W.PageOrientationValues.Portrait },
-        new W.PageMargin { Left = (uint)page.LeftTwips, Top = page.TopTwips, Right = (uint)page.RightTwips, Bottom = page.BottomTwips,
-            Header = 0U, Footer = 0U, Gutter = 0U });
+    private static W.SectionProperties WritePage(MainDocumentPart part, PageLayout page, SectionChrome? chrome)
+    {
+        var section = new W.SectionProperties();
+        if (chrome != null) AppendStories(part, section, chrome);
+        section.Append(new W.PageSize { Width = (uint)page.WidthTwips, Height = (uint)page.HeightTwips,
+            Orient = page.WidthTwips > page.HeightTwips ? W.PageOrientationValues.Landscape : W.PageOrientationValues.Portrait });
+        section.Append(new W.PageMargin { Left = (uint)page.LeftTwips, Top = page.TopTwips, Right = (uint)page.RightTwips, Bottom = page.BottomTwips,
+            Header = (uint)(chrome?.HeaderDistanceTwips ?? 0), Footer = (uint)(chrome?.FooterDistanceTwips ?? 0), Gutter = 0U });
+        if (chrome?.DifferentFirstPage == true) section.Append(new W.TitlePage());
+        return section;
+    }
 
     private static PageLayout ReadPage(W.Body body)
     {

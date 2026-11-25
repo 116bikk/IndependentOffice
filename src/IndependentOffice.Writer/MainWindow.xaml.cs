@@ -19,6 +19,7 @@ public partial class MainWindow : Window
 {
     private string? path;
     private string? openedName;
+    private string? importNotice;
     private bool dirty;
     private bool focusMode;
     protected override void OnSourceInitialized(EventArgs e)
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
         InitializeTypography();
         InitializePageControls();
         PagePresenter.PagesChanged += () => PageCountStatus.Text = $"第 {PagePresenter.CaretPage} / {PagePresenter.PageCount} 页";
+        InitializeStories();
         InitializeAssistant();
         InitializeResize();
         Editor.PreviewMouseLeftButtonDown += FormulaMouseDown;
@@ -86,7 +88,10 @@ public partial class MainWindow : Window
         Title = $"独立文字 · {name}{(dirty ? " *" : "")}";
         if (DocumentName == null || SaveState == null || SaveIndicator == null) return;
         DocumentName.Text = name;
-        SaveState.Text = dirty ? "有未保存的更改" : path != null ? "已保存到本机" : openedName != null ? "已打开 · 保存时创建副本" : "新文档 · 尚未保存";
+        var state = dirty ? "有未保存的更改" : path != null ? "已保存到本机" : openedName != null ? "已打开 · 保存时创建副本" : "新文档 · 尚未保存";
+        if (!dirty && path == null && openedName != null && !string.IsNullOrEmpty(importNotice)) state += " · " + importNotice;
+        SaveState.Text = state;
+        SaveState.ToolTip = path == null && !string.IsNullOrEmpty(importNotice) ? importNotice + "。原文件保持不变。" : state;
         SaveIndicator.Fill = new SolidColorBrush(dirty ? Color.FromRgb(213, 158, 59) : path != null ? Color.FromRgb(67, 167, 136) : Color.FromRgb(155, 165, 184));
         workspace?.NotifyChanged();
     }
@@ -111,14 +116,15 @@ public partial class MainWindow : Window
     private void UpdateFormattingState()
     {
         if (Editor == null || BoldButton == null || LeftButton == null || CenterButton == null || RightButton == null || JustifyButton == null || SelectionInfo == null) return;
-        var weight = Editor.Selection.GetPropertyValue(TextElement.FontWeightProperty);
+        var box = FormatTarget;
+        var weight = box.Selection.GetPropertyValue(TextElement.FontWeightProperty);
         BoldButton.IsChecked = weight is FontWeight fontWeight && fontWeight.ToOpenTypeWeight() >= 700;
-        var alignment = Editor.Selection.GetPropertyValue(Paragraph.TextAlignmentProperty);
+        var alignment = box.Selection.GetPropertyValue(Paragraph.TextAlignmentProperty);
         LeftButton.IsChecked = alignment is TextAlignment left && left == TextAlignment.Left;
         CenterButton.IsChecked = alignment is TextAlignment center && center == TextAlignment.Center;
         RightButton.IsChecked = alignment is TextAlignment right && right == TextAlignment.Right;
         JustifyButton.IsChecked = alignment is TextAlignment justify && justify == TextAlignment.Justify;
-        var count = CountCharacters(DocumentBridge.Text(Editor.Selection.Start, Editor.Selection.End));
+        var count = CountCharacters(DocumentBridge.Text(box.Selection.Start, box.Selection.End));
         SelectionInfo.Text = count > 0 ? $"已选择 {count:N0} 字符" : "";
         UpdateTypographyState();
         UpdateInspectorState();
@@ -145,7 +151,7 @@ public partial class MainWindow : Window
             return;
         }
         if (!CanLeave()) return;
-        Editor.Document = DocumentBridge.Empty(); path = null; sourceFile = null; openedName = null; MarkClean(); ResetHistory(); UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
+        Editor.Document = DocumentBridge.Empty(); path = null; sourceFile = null; openedName = null; importNotice = null; MarkClean(); ResetHistory(); UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
     }
     private void OpenClick(object sender, RoutedEventArgs e)
     {
@@ -206,7 +212,7 @@ public partial class MainWindow : Window
         var flow = DocumentBridge.ToFlow(loaded);
         Editor.Document = flow;
         // Imported files save to a new path because only a formatting subset is supported.
-        path = null; sourceFile = Path.GetFullPath(fileName); openedName = Path.GetFileName(fileName); MarkClean(); ResetHistory();
+        path = null; sourceFile = Path.GetFullPath(fileName); openedName = Path.GetFileName(fileName); importNotice = loaded.ImportNotice; MarkClean(); ResetHistory();
         UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
     }
     private void SaveClick(object sender, RoutedEventArgs e) => Save();
@@ -229,7 +235,7 @@ public partial class MainWindow : Window
     {
         workspace?.CheckSaveTarget(this, destination);
         DocxStore.Save(destination, DocumentBridge.FromFlow(Editor.Document));
-        path = Path.GetFullPath(destination); openedName = Path.GetFileName(destination); MarkClean();
+        path = Path.GetFullPath(destination); openedName = Path.GetFileName(destination); importNotice = null; MarkClean();
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -261,9 +267,13 @@ public partial class MainWindow : Window
     }
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && storyActive && PagePresenter.StoryEditor.IsKeyboardFocusWithin)
+        { CloseStory(); e.Handled = true; return; }
         if (WorkspaceKey(e)) { e.Handled = true; return; }
         if (TableKey(e)) { e.Handled = true; return; }
         if (ListKey(e)) { e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K && Editor.IsKeyboardFocusWithin)
+        { ShowHyperlinkDialog(SelectedHyperlink()); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.F || e.Key == Key.H))
         { ShowSearch(e.Key == Key.H); e.Handled = true; return; }
         if (e.Key == Key.F3 && SearchQuery.Text.Length > 0)

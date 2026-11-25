@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -48,10 +49,32 @@ internal static class AiSettingsStore
     }
 }
 internal sealed record AiMessage(string role, string content);
+internal readonly record struct AiReply(string Text, IReadOnlyList<WebSource> Sources, string? WebNotice = null);
 internal static class AiService
 {
     // No automatic redirects: a server must not redirect the configured credential to another endpoint.
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
+    // Web lookup uses a separate client. The bearer token is attached only to the chat endpoint below.
+    internal static async Task<AiReply> ReplyAsync(AiSettings settings, IReadOnlyList<AiMessage> messages, bool online, string webQuestion, CancellationToken cancellation, HttpClient? modelClient = null, HttpClient? webClient = null)
+    {
+        var prepared = messages.ToList();
+        IReadOnlyList<WebSource> sources = Array.Empty<WebSource>();
+        string? notice = null;
+        if (online)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var lookup = await WebLookup.LookupAsync(webQuestion, cancellation, webClient);
+            if (lookup.Sources.Count > 0 && lookup.ForModel.Length > 0)
+            {
+                sources = lookup.Sources;
+                var last = prepared[^1];
+                prepared[^1] = last with { content = last.content + "\n\n" + lookup.ForModel };
+            }
+            notice = lookup.Notice;
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return new(await CompleteAsync(settings, prepared, cancellation, modelClient), sources, notice);
+    }
     internal static async Task<string> CompleteAsync(AiSettings settings, IReadOnlyList<AiMessage> messages, CancellationToken cancellation, HttpClient? client = null)
     {
         var uri = settings.Validate();

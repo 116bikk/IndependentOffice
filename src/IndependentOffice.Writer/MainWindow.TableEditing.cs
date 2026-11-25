@@ -15,7 +15,7 @@ public partial class MainWindow
             throw new InvalidOperationException("请将光标放在要操作的表格单元格内，并取消文字选区。");
         var rowIndex = group.Rows.IndexOf(row); var columnIndex = row.Cells.IndexOf(cell);
         var candidate = TableEditing.Apply(TableBridge.FromFlow(table), rowIndex, columnIndex, edit);
-        var replacement = candidate == null ? null : TableBridge.ToFlow(candidate);
+        var replacement = candidate == null ? null : TableBridge.ToFlow(candidate, TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document)));
         Editor.BeginChange();
         try
         {
@@ -24,7 +24,10 @@ public partial class MainWindow
                 Editor.Document.Blocks.InsertBefore(table, replacement); Editor.Document.Blocks.Remove(table);
                 var focusRow = edit == TableEdit.RowAfter ? rowIndex + 1 : rowIndex;
                 var focusColumn = edit == TableEdit.ColumnAfter ? columnIndex + 1 : columnIndex;
-                var target = replacement.RowGroups[0].Rows[Math.Min(focusRow, candidate!.Rows.Count - 1)].Cells[Math.Min(focusColumn, candidate.ColumnWidths.Count - 1)];
+                // Column index is the physical cell in the edited row. A horizontally
+                // merged row has fewer cells than the grid, so clamp to that row.
+                var targetRow = replacement.RowGroups[0].Rows[Math.Min(focusRow, candidate!.Rows.Count - 1)];
+                var target = targetRow.Cells[Math.Min(focusColumn, targetRow.Cells.Count - 1)];
                 Editor.CaretPosition = target.Blocks.FirstBlock.ContentStart;
             }
             else
@@ -41,8 +44,13 @@ public partial class MainWindow
     private void UpdateTableState()
     {
         if (TableActionsButton?.ContextMenu == null || Editor == null) return;
-        var enabled = Editor.Selection.IsEmpty && CellAt(Editor.Selection.Start) != null;
-        foreach (var item in TableActionsButton.ContextMenu.Items.OfType<MenuItem>().Where(i => i.Tag is TableEdit)) item.IsEnabled = enabled;
+        var inTable = CellAt(Editor.Selection.Start) != null;
+        var editing = inTable && Editor.Selection.IsEmpty;
+        foreach (var item in TableActionsButton.ContextMenu.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is TableEdit) item.IsEnabled = editing;
+            else if (item.Tag is TableAlignment || item.Tag as string == "fit") item.IsEnabled = inTable;
+        }
     }
     private void TableMenuClick(object sender, RoutedEventArgs e)
     {
@@ -53,6 +61,124 @@ public partial class MainWindow
     {
         if (sender is not MenuItem { Tag: TableEdit edit }) return;
         try { EditTable(edit); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); }
+    }
+    private void EditorContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        TextPointer? pointer = null;
+        if (!double.IsNaN(e.CursorLeft) && !double.IsNaN(e.CursorTop))
+        {
+            try
+            {
+                var point = Editor.PointFromScreen(new Point(e.CursorLeft, e.CursorTop));
+                pointer = Editor.GetPositionFromPoint(point, true);
+            }
+            catch (InvalidOperationException) { }
+        }
+        pointer ??= Editor.Selection.Start;
+        var link = HyperlinkAt(pointer);
+        var inTable = CellAt(pointer) != null;
+        if (link == null && !inTable)
+        {
+            Editor.ContextMenu = null;
+            e.Handled = true;
+            return;
+        }
+        bool insideSelection = !Editor.Selection.IsEmpty && pointer.CompareTo(Editor.Selection.Start) >= 0 && pointer.CompareTo(Editor.Selection.End) <= 0;
+        if (!insideSelection) Editor.CaretPosition = pointer.GetInsertionPosition(LogicalDirection.Forward) ?? pointer;
+        Editor.ContextMenu = CreateEditorContextMenu(link, inTable);
+    }
+    internal ContextMenu CreateTableContextMenu()
+    {
+        var menu = new ContextMenu();
+        void Command(string header, TableEdit edit)
+        {
+            var item = new MenuItem { Header = header, Tag = edit };
+            item.Click += (_, _) => { try { RunTableCommand(edit); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); } };
+            menu.Items.Add(item);
+        }
+        Command("在上方插入行", TableEdit.RowBefore);
+        Command("在下方插入行", TableEdit.RowAfter);
+        Command("删除当前行", TableEdit.DeleteRow);
+        menu.Items.Add(new Separator());
+        var fit = new MenuItem { Header = "表格与正文同宽", Tag = "fit" };
+        fit.Click += (_, _) => { try { FitTableToBody(); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); } };
+        menu.Items.Add(fit);
+        void Align(string header, TableAlignment alignment)
+        {
+            var item = new MenuItem { Header = header, Tag = alignment };
+            item.Click += (_, _) => { try { AlignTable(alignment); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); } };
+            menu.Items.Add(item);
+        }
+        Align("表格左对齐", TableAlignment.Left);
+        Align("表格居中", TableAlignment.Center);
+        Align("表格右对齐", TableAlignment.Right);
+        return menu;
+    }
+    internal void RunTableCommand(TableEdit edit)
+    {
+        if (!Editor.Selection.IsEmpty)
+        {
+            if (CellAt(Editor.Selection.Start) == null)
+                throw new InvalidOperationException("请将光标放在表格单元格内，再执行表格操作。");
+            Editor.CaretPosition = Editor.Selection.Start;
+        }
+        EditTable(edit);
+    }
+    internal void AlignTable(TableAlignment alignment)
+    {
+        var cell = CellAt(Editor.Selection.Start);
+        if (cell?.Parent is not TableRow row || row.Parent is not TableRowGroup group || group.Parent is not Table table || table.Parent is not FlowDocument)
+            throw new InvalidOperationException("请将光标放在表格内，再设置表格对齐。");
+        var model = TableBridge.FromFlow(table);
+        if (model.Alignment == alignment) return;
+        int rowIndex = group.Rows.IndexOf(row), columnIndex = row.Cells.IndexOf(cell);
+        var replacement = TableBridge.ToFlow(model with { Alignment = alignment }, TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document)));
+        Editor.BeginChange();
+        try
+        {
+            Editor.Document.Blocks.InsertBefore(table, replacement);
+            Editor.Document.Blocks.Remove(table);
+            var targetRow = replacement.RowGroups[0].Rows[Math.Min(rowIndex, replacement.RowGroups[0].Rows.Count - 1)];
+            var target = targetRow.Cells[Math.Min(columnIndex, targetRow.Cells.Count - 1)];
+            Editor.CaretPosition = target.Blocks.FirstBlock.ContentStart;
+        }
+        finally { Editor.EndChange(); }
+        Editor.Focus();
+    }
+    internal void FitTableToBody()
+    {
+        var cell = CellAt(Editor.Selection.Start);
+        if (cell?.Parent is not TableRow row || row.Parent is not TableRowGroup group || group.Parent is not Table table || table.Parent is not FlowDocument)
+            throw new InvalidOperationException("请将光标放在表格内，再调整表格宽度。");
+        var model = TableBridge.FromFlow(table);
+        double body = TableBridge.BodyWidthPoints(DocumentPage.Get(Editor.Document));
+        if (Math.Abs(model.ColumnWidths.Sum() - body) < .001) return;
+        var widths = TableBridge.FitWidths(model.ColumnWidths, body);
+        if (widths.SequenceEqual(model.ColumnWidths)) return;
+        int rowIndex = group.Rows.IndexOf(row), columnIndex = row.Cells.IndexOf(cell);
+        var replacement = TableBridge.ToFlow(model with { ColumnWidths = widths }, body);
+        Editor.BeginChange();
+        try
+        {
+            Editor.Document.Blocks.InsertBefore(table, replacement);
+            Editor.Document.Blocks.Remove(table);
+            var targetRow = replacement.RowGroups[0].Rows[Math.Min(rowIndex, replacement.RowGroups[0].Rows.Count - 1)];
+            var target = targetRow.Cells[Math.Min(columnIndex, targetRow.Cells.Count - 1)];
+            Editor.CaretPosition = target.Blocks.FirstBlock.ContentStart;
+        }
+        finally { Editor.EndChange(); }
+        Editor.Focus();
+    }
+    private void TableAlignClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: TableAlignment alignment }) return;
+        try { AlignTable(alignment); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); }
+    }
+    private void FitTableClick(object sender, RoutedEventArgs e)
+    {
+        try { FitTableToBody(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); }
     }
 }

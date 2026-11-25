@@ -122,6 +122,40 @@ internal static class TableEditingChecks
         var distributed=Capture(w);Require(Model(distributed).ColumnWidths.SequenceEqual(new double[]{144,144,143.95}) && Math.Abs(Model(distributed).ColumnWidths.Sum()-431.95)<.00001,"Twip remainder changed total width");
         var fractionalEdited=Path.Combine(root,"fractional-edited.docx");w.SaveDocument(fractionalEdited);Equal(distributed,DocxStore.Load(fractionalEdited));w.Editor.Undo();Equal(fractionalDoc,Capture(w));w.Editor.Redo();Equal(distributed,Capture(w));
         results.Add("PASS: unequal fractional widths distribute remaining twips exactly across new columns and native undo restores original widths");
+        var spanned=TableBridge.Create(2,2);
+        spanned.Rows[0].Cells.Clear();
+        spanned.Rows[0].Cells.Add(new(new(){new(ParagraphAlignment.Left,new(){new("合并行",true)})},2));
+        spanned.Rows[1].Cells[0]=new(new(){new(ParagraphAlignment.Left,new(){new("左格",false)})});
+        spanned.Rows[1].Cells[1]=new(new(){new(ParagraphAlignment.Left,new(){new("右格",false)})});
+        var spannedDoc=TextDocument.FromBlocks(new DocumentBlock[]{spanned});
+        var spannedPath=Path.Combine(root,"spanned-row.docx"); DocxStore.Save(spannedPath,spannedDoc); w.LoadDocument(spannedPath); Locate(w,1,1);
+        w.EditTable(TableEdit.DeleteRow);
+        var deleted=Model(Capture(w));
+        Require(deleted.Rows.Count==1 && deleted.Rows[0].Cells.Count==1 && deleted.Rows[0].Cells[0].ColumnSpan==2 &&
+            string.Concat(deleted.Rows[0].Cells[0].Paragraphs[0].Segments.Select(s=>s.Text))=="合并行","Deleting the row under a horizontal span lost the merged cell");
+        var caretCell=MainWindow.CellAt(w.Editor.CaretPosition);
+        Require(caretCell!=null && caretCell.ColumnSpan==2,"Caret was not restored inside the remaining merged cell");
+        w.LoadDocument(spannedPath); Locate(w,0,0); w.EditTable(TableEdit.RowAfter);
+        var inserted=Model(Capture(w));
+        Require(inserted.Rows.Count==3 && inserted.Rows[0].Cells.Count==1 && inserted.Rows[0].Cells[0].ColumnSpan==2 &&
+            inserted.Rows[1].Cells.Count==2 && inserted.Rows[2].Cells.Count==2, "Inserting a row did not preserve the horizontal span");
+        w.LoadDocument(spannedPath); Locate(w,0,0);
+        bool blocked=false; try{w.EditTable(TableEdit.ColumnAfter);}catch(NotSupportedException){blocked=true;}
+        Require(blocked,"Column insert on a horizontal span was accepted"); Equal(spannedDoc,Capture(w));
+        results.Add("PASS: horizontal span keeps its merged cell when a neighboring row is deleted or inserted, and the caret stays in that cell");
+        w.LoadDocument(basePath); Locate(w,0,0);
+        var selectedCell=Flow(w).RowGroups[0].Rows[0].Cells[0];
+        w.Editor.Selection.Select(selectedCell.ContentStart, selectedCell.ContentEnd);
+        var menu=w.CreateTableContextMenu();
+        var headers=menu.Items.OfType<MenuItem>().Select(i=>i.Header as string).ToList();
+        Require(headers.Contains("在上方插入行") && headers.Contains("在下方插入行") && headers.Contains("删除当前行"),"Table context menu is missing row commands");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="在下方插入行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+1 && MainWindow.CellAt(w.Editor.CaretPosition)!=null,"Context insert-below did not add a row from a cell selection");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="在上方插入行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+2,"Context insert-above did not add a row");
+        menu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="删除当前行").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Model(Capture(w)).Rows.Count==Model(initial).Rows.Count+1 && MainWindow.CellAt(w.Editor.CaretPosition)!=null,"Context delete-row removed the table or left the caret outside a cell");
+        results.Add("PASS: table right-click commands insert a row above, insert a row below, and delete the current row");
         // Build expected contents without calling the production structural edit.
         var original=Model(initial);var expectedRows=new List<DocumentRow>{new(original.Rows[0].Cells.ToList()),new(new(){new(new(){new(ParagraphAlignment.Left,new())}),new(new(){new(ParagraphAlignment.Left,new())})}),new(original.Rows[1].Cells.ToList())};
         var expectedTable=new DocumentTable(original.ColumnWidths.ToList(),expectedRows);

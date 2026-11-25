@@ -1,5 +1,8 @@
 ﻿param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
+# Package checks generate their own publish directory. They do not call dotnet
+# and do not replace an EXE that is already running. The SDK is required below.
+& (Join-Path $PSScriptRoot 'check-pack.ps1')
 . (Join-Path $PSScriptRoot 'dotnet-env.ps1')
 function Invoke-WriterChecks([string]$Mode, [string]$EvidenceRoot) {
     if ($OutputDirectory) { dotnet (Join-Path $OutputDirectory 'Writer.Checks.dll') $Mode $EvidenceRoot }
@@ -69,6 +72,14 @@ try {
         Invoke-WriterChecks pictures-desktop evidence/writer/pictures
         if ($LASTEXITCODE -ne 0) { throw 'Picture desktop artifact checks failed' }
     }
+    Invoke-WriterChecks hyperlinks-write evidence/writer/hyperlinks
+    if ($LASTEXITCODE -ne 0) { throw 'Hyperlink write checks failed' }
+    Invoke-WriterChecks hyperlinks-verify evidence/writer/hyperlinks
+    if ($LASTEXITCODE -ne 0) { throw 'Hyperlink reopen checks failed' }
+    Invoke-WriterChecks headers-write evidence/writer/headers
+    if ($LASTEXITCODE -ne 0) { throw 'Header write checks failed' }
+    Invoke-WriterChecks headers-verify evidence/writer/headers
+    if ($LASTEXITCODE -ne 0) { throw 'Header reopen checks failed' }
     Invoke-WriterChecks tables-write evidence/writer/tables
     if ($LASTEXITCODE -ne 0) { throw 'Table write checks failed' }
     Invoke-WriterChecks tables-verify evidence/writer/tables
