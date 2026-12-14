@@ -44,11 +44,15 @@ public partial class MainWindow
     private void UpdateTableState()
     {
         if (TableActionsButton?.ContextMenu == null || Editor == null) return;
-        var inTable = CellAt(Editor.Selection.Start) != null;
+        var cell = CellAt(Editor.Selection.Start);
+        var inTable = cell != null;
         var editing = inTable && Editor.Selection.IsEmpty;
+        var canMergeRight = editing && cell?.Parent is TableRow row && row.Cells.IndexOf(cell) + 1 < row.Cells.Count;
+        var canSplit = editing && cell != null && cell.ColumnSpan > 1;
         foreach (var item in TableActionsButton.ContextMenu.Items.OfType<MenuItem>())
         {
-            if (item.Tag is TableEdit) item.IsEnabled = editing;
+            if (item.Tag is TableEdit edit)
+                item.IsEnabled = edit == TableEdit.MergeRight ? canMergeRight : edit == TableEdit.SplitCell ? canSplit : editing;
             else if (item.Tag is TableAlignment || item.Tag as string == "fit") item.IsEnabled = inTable;
         }
     }
@@ -76,7 +80,9 @@ public partial class MainWindow
             catch (InvalidOperationException) { }
         }
         pointer ??= Editor.Selection.Start;
-        if (CellAt(pointer) == null)
+        var link = HyperlinkAt(pointer);
+        var inTable = CellAt(pointer) != null;
+        if (link == null && !inTable)
         {
             Editor.ContextMenu = null;
             e.Handled = true;
@@ -84,7 +90,7 @@ public partial class MainWindow
         }
         bool insideSelection = !Editor.Selection.IsEmpty && pointer.CompareTo(Editor.Selection.Start) >= 0 && pointer.CompareTo(Editor.Selection.End) <= 0;
         if (!insideSelection) Editor.CaretPosition = pointer.GetInsertionPosition(LogicalDirection.Forward) ?? pointer;
-        Editor.ContextMenu = CreateTableContextMenu();
+        Editor.ContextMenu = CreateEditorContextMenu(link, inTable);
     }
     internal ContextMenu CreateTableContextMenu()
     {
@@ -98,6 +104,16 @@ public partial class MainWindow
         Command("在上方插入行", TableEdit.RowBefore);
         Command("在下方插入行", TableEdit.RowAfter);
         Command("删除当前行", TableEdit.DeleteRow);
+        menu.Items.Add(new Separator());
+        var cell = CellAt(Editor.Selection.Start);
+        void MergeCommand(string header, TableEdit edit, bool enabled)
+        {
+            var item = new MenuItem { Header = header, Tag = edit, IsEnabled = enabled };
+            item.Click += (_, _) => { try { RunTableCommand(edit); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); } };
+            menu.Items.Add(item);
+        }
+        MergeCommand("向右合并单元格", TableEdit.MergeRight, cell?.Parent is TableRow row && row.Cells.IndexOf(cell) + 1 < row.Cells.Count);
+        MergeCommand("拆分当前单元格", TableEdit.SplitCell, cell != null && cell.ColumnSpan > 1);
         menu.Items.Add(new Separator());
         var fit = new MenuItem { Header = "表格与正文同宽", Tag = "fit" };
         fit.Click += (_, _) => { try { FitTableToBody(); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "表格操作未完成"); } };

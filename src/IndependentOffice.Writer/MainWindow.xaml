@@ -167,7 +167,7 @@
        </ControlTemplate></Slider.Template>
       </Slider>
       <Button Style="{StaticResource Action}" Click="ToggleInspectorClick" Content="助手" ToolTip="显示或隐藏文档助手"/>
-      <Button x:Name="ExportButton" Style="{StaticResource Action}" Click="ExportMenuClick" AutomationProperties.Name="导出" Margin="0,0,6,0"><StackPanel Orientation="Horizontal"><TextBlock Text="导出"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel><Button.ContextMenu><ContextMenu><MenuItem Header="DOCX 文档…" Tag="docx" Click="ExportClick"/><MenuItem Header="PDF 文档…" Tag="pdf" Click="ExportClick"/></ContextMenu></Button.ContextMenu></Button><Button Style="{StaticResource Primary}" Click="SaveClick" Content="保存" Margin="8,0,14,0" Padding="20,8" ToolTip="保存 · Ctrl+S"/>
+      <Button x:Name="ExportButton" Style="{StaticResource Action}" Click="ExportMenuClick" AutomationProperties.Name="导出" Margin="0,0,6,0"><StackPanel Orientation="Horizontal"><TextBlock Text="导出"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel><Button.ContextMenu><ContextMenu><MenuItem Header="另存为… (Ctrl+Shift+S)" Click="SaveAsClick"/><Separator/><MenuItem Header="DOCX 文档…" Tag="docx" Click="ExportClick"/><MenuItem Header="PDF 文档…" Tag="pdf" Click="ExportClick"/></ContextMenu></Button.ContextMenu></Button><Button Style="{StaticResource Primary}" Click="SaveClick" Content="保存" Margin="8,0,14,0" Padding="20,8" ToolTip="保存 · Ctrl+S（另存为 Ctrl+Shift+S）"/>
       <Border Style="{StaticResource Divider}" Margin="0,0,4,0"/>
      <Button Style="{StaticResource Caption}" Click="MinimizeClick" ToolTip="最小化" AutomationProperties.Name="最小化">
       <Path Data="M0,5 L10,5" Width="10" Height="10" Stroke="{DynamicResource Brush566176}" StrokeThickness="1"/>
@@ -239,9 +239,9 @@
         <TextBlock Text="B" FontFamily="Segoe UI" FontWeight="Bold" FontSize="18"/>
        </ToggleButton><ToggleButton x:Name="ItalicButton" Style="{StaticResource Format}" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=Editor}" ToolTip="斜体 · Ctrl+I" AutomationProperties.Name="斜体"><TextBlock Text="I" FontFamily="Segoe UI" FontStyle="Italic" FontSize="16"/></ToggleButton><ToggleButton x:Name="UnderlineButton" Style="{StaticResource Format}" Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=Editor}" ToolTip="下划线 · Ctrl+U" AutomationProperties.Name="下划线"><TextBlock Text="U" FontFamily="Segoe UI" TextDecorations="Underline" FontSize="15"/></ToggleButton><Border Style="{StaticResource Divider}"/><ToggleButton x:Name="LeftButton" Style="{StaticResource Format}" Command="EditingCommands.AlignLeft" CommandTarget="{Binding ElementName=Editor}" ToolTip="左对齐 · Ctrl+L" AutomationProperties.Name="左对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource LeftIcon}"/></ToggleButton><ToggleButton x:Name="CenterButton" Style="{StaticResource Format}" Command="EditingCommands.AlignCenter" CommandTarget="{Binding ElementName=Editor}" ToolTip="居中 · Ctrl+E" AutomationProperties.Name="居中"><Path Style="{StaticResource Glyph}" Data="{StaticResource CenterIcon}"/></ToggleButton><ToggleButton x:Name="RightButton" Style="{StaticResource Format}" Command="EditingCommands.AlignRight" CommandTarget="{Binding ElementName=Editor}" ToolTip="右对齐 · Ctrl+R" AutomationProperties.Name="右对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource RightIcon}"/></ToggleButton>
 <ToggleButton x:Name="JustifyButton" Style="{StaticResource Format}" Command="EditingCommands.AlignJustify" CommandTarget="{Binding ElementName=Editor}" ToolTip="两端对齐 · Ctrl+J" AutomationProperties.Name="两端对齐"><Path Style="{StaticResource Glyph}" Data="{StaticResource JustifyIcon}"/></ToggleButton>        <Border Style="{StaticResource Divider}"/>
-        <Button Style="{StaticResource Action}" Click="OpenInsertMenu" Padding="8,8" AutomationProperties.Name="插入">
+        <Button x:Name="InsertMenuButton" Style="{StaticResource Action}" Click="OpenInsertMenu" Padding="8,8" AutomationProperties.Name="插入">
          <StackPanel Orientation="Horizontal"><TextBlock Text="▧  插入"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel>
-         <Button.ContextMenu><ContextMenu><MenuItem Header="图片…" Click="InsertPictureClick"/><MenuItem Header="表格…" Click="InsertTableClick"/><MenuItem Header="公式…" Click="EquationClick"/></ContextMenu></Button.ContextMenu>
+         <Button.ContextMenu><ContextMenu><MenuItem Header="图片…" Click="InsertPictureClick"/><MenuItem Header="表格…" Click="InsertTableClick"/><MenuItem Header="公式…" Click="EquationClick"/><MenuItem Header="超链接…" Click="InsertHyperlinkClick" InputGestureText="Ctrl+K"/></ContextMenu></Button.ContextMenu>
         </Button>
         <Border Style="{StaticResource Divider}"/>
                 <Button x:Name="PaperToolbarButton" Style="{StaticResource Action}" Click="PaperToolbarClick" Padding="8,8" AutomationProperties.Name="纸张样式" ToolTip="纸张尺寸与方向"><StackPanel Orientation="Horizontal"><TextBlock Text="纸张样式"/><Path Style="{StaticResource DropdownChevron}"/></StackPanel><Button.ContextMenu><ContextMenu/></Button.ContextMenu></Button>
@@ -322,6 +322,9 @@
           <MenuItem Header="删除当前行" Tag="{x:Static local:TableEdit.DeleteRow}" Click="TableEditClick"/>
           <MenuItem Header="删除当前列" Tag="{x:Static local:TableEdit.DeleteColumn}" Click="TableEditClick"/>
           <MenuItem Header="删除整个表格" Tag="{x:Static local:TableEdit.DeleteTable}" Click="TableEditClick"/>
+          <Separator/>
+          <MenuItem Header="向右合并单元格" Tag="{x:Static local:TableEdit.MergeRight}" Click="TableEditClick"/>
+          <MenuItem Header="拆分当前单元格" Tag="{x:Static local:TableEdit.SplitCell}" Click="TableEditClick"/>
           <Separator/>
           <MenuItem Header="表格与正文同宽" Tag="fit" Click="FitTableClick"/>
           <MenuItem Header="表格左对齐" Tag="{x:Static local:TableAlignment.Left}" Click="TableAlignClick"/>

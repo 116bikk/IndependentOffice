@@ -89,7 +89,7 @@ internal sealed class DocumentWorkspace
         group ??= DefaultGroup; ValidateGroup(group);
         if (documents.Count >= 32) throw new InvalidOperationException("当前最多同时打开 32 份文档，请先关闭不使用的文档。");
         var window = new MainWindow();
-        try { window.LoadDocument(fullPath); }
+        try { window.OpenDocument(fullPath); }
         catch { window.Close(); throw; }
         Register(window, group); Activate(window); return window;
     }

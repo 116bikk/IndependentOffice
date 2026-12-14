@@ -20,8 +20,13 @@ public static partial class DocxStore
         var sections = body.Descendants<W.SectionProperties>().ToArray();
         if (sections.Length > 1 || sections.Any(s => s.Parent != body))
             throw new NotSupportedException("当前支持整篇统一纸张，尚不支持分节设置不同纸张或方向。");
-        var section = sections.SingleOrDefault();
-        if (section?.GetFirstChild<W.Columns>() is { } columns &&
+        return ReadSectionPage(sections.SingleOrDefault(), false);
+    }
+
+    // lenient: ignore columns and gutter (compatibility import) instead of rejecting.
+    private static PageLayout ReadSectionPage(W.SectionProperties? section, bool lenient)
+    {
+        if (!lenient && section?.GetFirstChild<W.Columns>() is { } columns &&
             (columns.ColumnCount?.Value > 1 || columns.Elements<W.Column>().Count() > 1))
             throw new NotSupportedException("当前尚不支持多栏页面。");
         static int Read(OpenXmlElement? node, string name, int fallback)
@@ -34,7 +39,7 @@ public static partial class DocxStore
             return value;
         }
         var size = section?.GetFirstChild<W.PageSize>(); var margins = section?.GetFirstChild<W.PageMargin>();
-        if (Read(margins,"gutter",0) != 0)
+        if (!lenient && Read(margins,"gutter",0) != 0)
             throw new NotSupportedException("当前尚不支持装订线页边距。");
         var d = PageLayout.Default;
         var page = new PageLayout(Read(size,"w",d.WidthTwips), Read(size,"h",d.HeightTwips),

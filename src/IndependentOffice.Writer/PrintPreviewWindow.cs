@@ -24,8 +24,11 @@ internal sealed class PrintPreviewWindow : Window
     }
     internal void FitPage()
     {
-        double width=Viewer.ActualWidth, height=Viewer.ActualHeight;
-        if(width<=60 || height<=80) { width=sheets.ActualWidth; height=sheets.ActualHeight; }
+        // The old page viewer is not shown. A collapsed element ignores Measure,
+        // so an explicit 900×650 arrange would leave zoom at 100. Prefer the
+        // visible sheet viewport, and use the viewer only after it has a real size.
+        double width=sheets.ActualWidth, height=sheets.ActualHeight;
+        if(width<=60 || height<=80) { width=Viewer.ActualWidth; height=Viewer.ActualHeight; }
         if(width<=60 || height<=80)return;
         var zoom=Math.Clamp(100*Math.Min((width-60)/PreviewDocument.PageWidth,
             (height-80)/PreviewDocument.PageHeight),Viewer.MinZoom,Viewer.MaxZoom);
@@ -49,10 +52,9 @@ internal sealed class PrintPreviewWindow : Window
         var fit=new Button {Content="适合整页",Margin=new Thickness(10,0,0,0),Padding=new Thickness(12,7,12,7)};
         toolbar.Children.Add(fit);
         toolbar.Children.Add(new TextBlock {Text="独立分页预览 · 打印时缩小适应可打印区域",Margin=new Thickness(16,0,0,0),VerticalAlignment=VerticalAlignment.Center});
-        // The page viewer stays attached so paper size and fit-page zoom keep their
-        // existing measurements. The sheets the user sees are the slice pages.
-        Viewer=new FlowDocumentPageViewer {Document=PreviewDocument, Visibility=Visibility.Collapsed, IsHitTestVisible=false};
-        panel.Children.Add(Viewer);
+        // Hidden, not collapsed, and kept out of the dock layout. Checks arrange this
+        // viewer directly; collapsed would report no size. The sheets are what is shown.
+        Viewer=new FlowDocumentPageViewer {Document=PreviewDocument, Visibility=Visibility.Hidden, IsHitTestVisible=false};
         Pages=new SlicePaginator(CreatePrintDocument());
         sheets=new SlicePreviewView(Pages);
         panel.Children.Add(sheets);

@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 
 namespace IndependentOffice.Writer;
-public enum TableEdit { RowBefore, RowAfter, ColumnBefore, ColumnAfter, DeleteRow, DeleteColumn, DeleteTable }
+public enum TableEdit { RowBefore, RowAfter, ColumnBefore, ColumnAfter, DeleteRow, DeleteColumn, DeleteTable, MergeRight, SplitCell }
 
 public static class TableEditing
 {
@@ -12,7 +12,7 @@ public static class TableEditing
     public static DocumentTable? Apply(DocumentTable source, int row, int column, TableEdit edit)
     {
         TableBridge.Validate(source);
-        if (row < 0 || row >= source.Rows.Count || column < 0 || column >= source.ColumnWidths.Count)
+        if (row < 0 || row >= source.Rows.Count || column < 0 || column >= source.Rows[row].Cells.Count)
             throw new InvalidDataException("当前单元格位置无效。");
         if (!Enum.IsDefined(edit)) throw new ArgumentOutOfRangeException(nameof(edit));
         // Existing cell commands use a physical-cell index, not a grid index.
@@ -41,6 +41,30 @@ public static class TableEditing
                 foreach (var r in rows) r.Cells.RemoveAt(column);
                 widths = EqualWidths(source.ColumnWidths.Sum(), widths.Count - 1);
                 break;
+            case TableEdit.MergeRight:
+            {
+                var targetRow = rows[row];
+                if (column + 1 >= targetRow.Cells.Count) throw new InvalidOperationException("右侧没有可合并的单元格。");
+                var left = targetRow.Cells[column];
+                var right = targetRow.Cells[column + 1];
+                static bool IsBlank(DocumentCell c) => c.Paragraphs.Count == 1 && c.Paragraphs[0].Segments.All(s => string.IsNullOrEmpty(s.Text) && s.Picture == null && s.Equation == null);
+                var merged = IsBlank(left) && !IsBlank(right) ? right.Paragraphs.ToList()
+                    : IsBlank(right) ? left.Paragraphs.ToList()
+                    : left.Paragraphs.Concat(right.Paragraphs).ToList();
+                targetRow.Cells[column] = new DocumentCell(merged, left.ColumnSpan + right.ColumnSpan);
+                targetRow.Cells.RemoveAt(column + 1);
+                break;
+            }
+            case TableEdit.SplitCell:
+            {
+                var targetRow = rows[row];
+                var cell = targetRow.Cells[column];
+                if (cell.ColumnSpan <= 1) throw new InvalidOperationException("当前单元格未合并，无法拆分。");
+                var extra = cell.ColumnSpan - 1;
+                targetRow.Cells[column] = cell with { ColumnSpan = 1 };
+                for (var i = 0; i < extra; i++) targetRow.Cells.Insert(column + 1 + i, EmptyCell());
+                break;
+            }
         }
         var candidate = source with {ColumnWidths=widths,Rows=rows}; TableBridge.Validate(candidate); return candidate;
     }

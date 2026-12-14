@@ -29,9 +29,11 @@ public partial class MainWindow
     {
         Editor.Focus(); Editor.Selection.Select(picture.ElementStart, picture.ElementEnd); UpdatePictureState();
     }
-    internal void InsertPicture(string fileName)
+    internal void InsertPicture(string fileName) => InsertPicture(PictureCodec.Load(fileName));
+    internal void InsertPicture(InlinePicture picture)
     {
-        var picture = PictureCodec.Load(fileName); // Read/validate fully before touching selection.
+        if (SelectedHyperlink() != null) throw new InvalidOperationException("超链接内暂不支持插入图片。");
+        PictureCodec.Validate(picture); // Validate fully before touching selection.
         Editor.BeginChange();
         try { Editor.Selection.Text = "";
             var position = Editor.Selection.Start.GetInsertionPosition(LogicalDirection.Forward);

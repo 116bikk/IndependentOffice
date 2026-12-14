@@ -129,7 +129,7 @@ internal static class TableChecks
         try{DocxStore.Save(path,TextDocument.FromBlocks(new DocumentBlock[]{badTable}));}catch(InvalidDataException){failed=true;}
         Require(failed && bytes.SequenceEqual(File.ReadAllBytes(path)) && !Directory.GetFiles(root,"*.tmp").Any(),"Bad table save damaged existing package");
         results.Add("PASS: actual editor save clears dirty; invalid table save preserves target bytes and removes temporary package");
-        foreach(var mutation in new[]{"merge","nested","style","ragged"})
+        foreach(var mutation in new[]{"merge","nested","vmerge","ragged"})
         {
             var bad=Path.Combine(root,"unsupported-"+mutation+".docx");File.Copy(path,bad,true);
             using(var package=WordprocessingDocument.Open(bad,true))
@@ -137,7 +137,7 @@ internal static class TableChecks
                 var table=package.MainDocumentPart!.Document.Body!.Elements<W.Table>().Single();var tc=table.Elements<W.TableRow>().First().Elements<W.TableCell>().First();
                 if(mutation=="merge")tc.TableCellProperties!.Append(new W.GridSpan{Val=2});
                 if(mutation=="nested")tc.Append(new W.Table());
-                if(mutation=="style")table.GetFirstChild<W.TableProperties>()!.PrependChild(new W.TableStyle{Val="TableGrid"});
+                if(mutation=="vmerge")tc.TableCellProperties!.Append(new W.VerticalMerge{Val=W.MergedCellValues.Restart});
                 if(mutation=="ragged")table.Elements<W.TableRow>().Last().Elements<W.TableCell>().Last().Remove();
                 package.MainDocumentPart.Document.Save();
             }
@@ -145,7 +145,19 @@ internal static class TableChecks
             try{window.LoadDocument(bad);}catch(Exception ex)when(ex is NotSupportedException or InvalidDataException){rejected=true;}
             Require(rejected && ReferenceEquals(instance,window.Editor.Document) && previous==Snapshot(DocumentBridge.FromFlow(instance)),"Unsupported table replaced current editor: "+mutation);
         }
-        results.Add("PASS: merged/nested/styled/ragged DOCX tables reject without replacing current document or embedded picture");
+        results.Add("PASS: merged/nested/vmerged/ragged DOCX tables reject without replacing current document or embedded picture");
+        var wordStyle=Path.Combine(root,"unsupported-wordstyle.docx");File.Copy(path,wordStyle,true);
+        using(var package=WordprocessingDocument.Open(wordStyle,true))
+        {
+            var table=package.MainDocumentPart!.Document.Body!.Elements<W.Table>().Single();
+            var props=table.GetFirstChild<W.TableProperties>()!;
+            props.PrependChild(new W.TableStyle{Val="TableGrid"});props.Append(new W.TableLook{Val="04A0"});
+            foreach(var wr in table.Elements<W.TableRow>()){wr.PrependChild(new W.TableRowProperties(new W.TableRowHeight{Val=400}));
+                foreach(var wc in wr.Elements<W.TableCell>())wc.TableCellProperties!.Append(new W.Shading{Val=W.ShadingPatternValues.Clear,Fill="EEEEEE"},new W.TableCellVerticalAlignment{Val=W.TableVerticalAlignmentValues.Center});}
+            package.MainDocumentPart.Document.Save();
+        }
+        Equal(sample,DocxStore.Load(wordStyle));
+        results.Add("PASS: Word/WPS-style table markup (style, look, row height, shading, vAlign) opens with the same content");
         var widthPath=Path.Combine(root,"table-body-width.docx");
         DocxStore.Save(widthPath,new TextDocument(new(){P("栏宽")}));
         window.LoadDocument(widthPath); window.InsertTable(2,2);

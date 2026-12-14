@@ -42,7 +42,7 @@ public partial class MainWindow
     private void OpenWorkspaceFiles(DocumentGroup? group)
     {
         if (workspace == null) return;
-        var dialog = new OpenFileDialog { Filter = "DOCX 文档|*.docx", Multiselect = true };
+        var dialog = new OpenFileDialog { Filter = OpenFileFilter, Multiselect = true };
         if (dialog.ShowDialog(this) != true) return;
         var failures = new System.Collections.Generic.List<string>();
         foreach (var file in dialog.FileNames)

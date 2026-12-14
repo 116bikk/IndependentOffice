@@ -1,10 +1,14 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace IndependentOffice.Writer;
 
@@ -15,13 +19,93 @@ public partial class MainWindow
     private bool replacing;
     private SearchHighlightAdorner? searchHighlight;
 
+    private const string InternalClipboardFormat = "IndependentOffice.Writer.InternalClipboard";
+    private bool hyperlinkNavigateHooked;
+    private bool clipboardHooked;
+    private bool forcePlainPaste;
     private void EditorLoaded(object sender, RoutedEventArgs e)
     {
+        if (!hyperlinkNavigateHooked)
+        {
+            hyperlinkNavigateHooked = true;
+            Editor.AddHandler(Hyperlink.RequestNavigateEvent, new System.Windows.Navigation.RequestNavigateEventHandler(OnHyperlinkNavigate));
+        }
+        if (!clipboardHooked)
+        {
+            clipboardHooked = true;
+            DataObject.AddCopyingHandler(Editor, OnEditorCopying);
+            DataObject.AddPastingHandler(Editor, OnEditorPasting);
+        }
         EnsureResizeOverlay();
         if (searchHighlight != null) return;
         var layer = AdornerLayer.GetAdornerLayer(Editor);
         if (layer == null) return;
         searchHighlight = new SearchHighlightAdorner(Editor); layer.Add(searchHighlight);
+    }
+    private void OnEditorCopying(object sender, DataObjectCopyingEventArgs e)
+    {
+        if (e.IsDragDrop) return;
+        try { e.DataObject.SetData(InternalClipboardFormat, "1"); }
+        catch (Exception) { }
+    }
+    private void OnEditorPasting(object sender, DataObjectPastingEventArgs e)
+    {
+        if (e.IsDragDrop) return;
+        var plainOnly = forcePlainPaste;
+        forcePlainPaste = false;
+        if (!plainOnly && e.DataObject.GetDataPresent(InternalClipboardFormat)) return;
+        e.CancelCommand();
+        e.Handled = true;
+        try { PasteDataObject(e.DataObject, plainOnly); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "粘贴未完成"); }
+    }
+    internal bool PastePlainTextCommand()
+    {
+        forcePlainPaste = true;
+        try { Editor.Paste(); return true; }
+        finally { forcePlainPaste = false; }
+    }
+    // External pastes from Word/WPS/browsers carry raw RTF/XAML that breaks FlowDocument serialization.
+    // Sanitize text pastes to clean Unicode text and transcode image-only pastes (screenshots) into valid InlinePicture PNGs.
+    internal bool PasteDataObject(IDataObject data, bool plainTextOnly = false)
+    {
+        var hasText = data.GetDataPresent(DataFormats.UnicodeText) || data.GetDataPresent(DataFormats.Text);
+        if (!plainTextOnly && !hasText && data.GetDataPresent(DataFormats.Bitmap))
+        {
+            var source = data.GetData(DataFormats.Bitmap) as BitmapSource;
+            if (source == null) return false;
+            return PasteBitmap(source);
+        }
+        if (!hasText) return false;
+        var raw = (data.GetDataPresent(DataFormats.UnicodeText) ? data.GetData(DataFormats.UnicodeText) : data.GetData(DataFormats.Text)) as string;
+        if (string.IsNullOrEmpty(raw)) return false;
+        var normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (SelectedHyperlink() != null) normalized = normalized.Replace('\n', ' ');
+        Editor.BeginChange();
+        try
+        {
+            Editor.Selection.Text = normalized.Replace("\n", Environment.NewLine);
+            Editor.CaretPosition = Editor.Selection.End;
+        }
+        finally { Editor.EndChange(); }
+        Editor.Focus();
+        return true;
+    }
+    internal bool PasteBitmap(BitmapSource source)
+    {
+        BitmapSource frame = source;
+        if ((long)frame.PixelWidth * frame.PixelHeight > 16000000)
+        {
+            var ratio = Math.Sqrt(15000000.0 / ((double)frame.PixelWidth * frame.PixelHeight));
+            frame = new TransformedBitmap(frame, new ScaleTransform(ratio, ratio));
+        }
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(frame));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        var picture = PictureCodec.FromBytes(ms.ToArray());
+        InsertPicture(picture);
+        return true;
     }
 
     private string CaptureContent() => JsonSerializer.Serialize(DocumentBridge.FromFlow(Editor.Document));

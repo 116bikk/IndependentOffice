@@ -66,6 +66,11 @@ internal static class DocumentSearch
     {
         if (replacement.IndexOfAny(new[] { '\r', '\n' }) >= 0)
             throw new ArgumentException("当前替换只支持单行文字。", nameof(replacement));
+        var startLink = Hyperlinks.Containing(match.Start);
+        var endLink = ContainingEnd(match.End);
+        if (!ReferenceEquals(startLink, endLink))
+            throw new InvalidOperationException("替换范围跨越超链接，已取消。请在链接内部替换，或先删除超链接。");
+        var linkData = startLink == null ? null : Hyperlinks.Read(startLink);
         var firstCharacter = new TextRange(match.Start, match.Start.GetPositionAtOffset(1)!);
         var weight = firstCharacter.GetPropertyValue(TextElement.FontWeightProperty);
         var style = firstCharacter.GetPropertyValue(TextElement.FontStyleProperty);
@@ -82,5 +87,18 @@ internal static class DocumentSearch
             if (size is double) range.ApplyPropertyValue(TextElement.FontSizeProperty, size);
             if (decorations is TextDecorationCollection collection) range.ApplyPropertyValue(Inline.TextDecorationsProperty, collection.Clone());
         }
+        if (linkData != null && replacement.Length > 0 && Hyperlinks.Containing(range.Start) == null && range.Start.CompareTo(range.End) < 0)
+            Hyperlinks.Stamp(new Hyperlink(range.Start, range.End), linkData);
+    }
+
+    // The match end is exclusive. A position just after a hyperlink still belongs to that link.
+    private static Hyperlink? ContainingEnd(TextPointer end)
+    {
+        var direct = Hyperlinks.Containing(end);
+        if (direct != null) return direct;
+        if (end.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.ElementEnd && end.GetAdjacentElement(LogicalDirection.Backward) is Hyperlink link)
+            return link;
+        var previous = end.GetPositionAtOffset(-1);
+        return previous == null ? null : Hyperlinks.Containing(previous);
     }
 }

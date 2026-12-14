@@ -19,6 +19,7 @@ public partial class MainWindow : Window
 {
     private string? path;
     private string? openedName;
+    private string? importNotice;
     private bool dirty;
     private bool focusMode;
     protected override void OnSourceInitialized(EventArgs e)
@@ -72,7 +73,11 @@ public partial class MainWindow : Window
         CommandBindings.Add(new CommandBinding(ApplicationCommands.New, (_, _) => NewClick(this, new())));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Open, (_, _) => OpenClick(this, new())));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => Save()));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.SaveAs, (_, _) => SaveAs()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Print, (_, _) => OpenPrintPreview()));
+        AllowDrop = true;
+        PreviewDragOver += WindowPreviewDragOver;
+        PreviewDrop += WindowPreviewDrop;
         Editor.Focus();
     }
     private void EditorChanged(object sender, TextChangedEventArgs e)
@@ -86,7 +91,10 @@ public partial class MainWindow : Window
         Title = $"独立文字 · {name}{(dirty ? " *" : "")}";
         if (DocumentName == null || SaveState == null || SaveIndicator == null) return;
         DocumentName.Text = name;
-        SaveState.Text = dirty ? "有未保存的更改" : path != null ? "已保存到本机" : openedName != null ? "已打开 · 保存时创建副本" : "新文档 · 尚未保存";
+        var state = dirty ? "有未保存的更改" : path != null ? "已保存到本机" : openedName != null ? "已打开 · 保存时创建副本" : "新文档 · 尚未保存";
+        if (!dirty && path == null && openedName != null && !string.IsNullOrEmpty(importNotice)) state += " · " + importNotice;
+        SaveState.Text = state;
+        SaveState.ToolTip = path == null && !string.IsNullOrEmpty(importNotice) ? importNotice + "。原文件保持不变。" : state;
         SaveIndicator.Fill = new SolidColorBrush(dirty ? Color.FromRgb(213, 158, 59) : path != null ? Color.FromRgb(67, 167, 136) : Color.FromRgb(155, 165, 184));
         workspace?.NotifyChanged();
     }
@@ -145,19 +153,70 @@ public partial class MainWindow : Window
             return;
         }
         if (!CanLeave()) return;
-        Editor.Document = DocumentBridge.Empty(); path = null; sourceFile = null; openedName = null; MarkClean(); ResetHistory(); UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
+        Editor.Document = DocumentBridge.Empty(); path = null; sourceFile = null; openedName = null; importNotice = null; MarkClean(); ResetHistory(); UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
     }
+    internal const string OpenFileFilter = "文档 (*.docx;*.txt;*.md)|*.docx;*.txt;*.md|DOCX 文档|*.docx|纯文本 / Markdown|*.txt;*.md";
     private void OpenClick(object sender, RoutedEventArgs e)
     {
         if (workspace != null) { OpenWorkspaceFiles(workspaceDocument?.Group); return; }
         if (!CanLeave()) return;
-        var dialog = new OpenFileDialog { Filter = "DOCX 文档|*.docx" };
+        var dialog = new OpenFileDialog { Filter = OpenFileFilter };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            LoadDocument(dialog.FileName);
+            OpenDocument(dialog.FileName);
         }
         catch (Exception ex) { MessageBox.Show(this, DescribeOpenFailure(ex, dialog.FileName), OpenFailureTitle); }
+    }
+    private static bool IsSupportedDropFile(string file)
+    {
+        var ext = Path.GetExtension(file);
+        return (ext.Equals(".docx", StringComparison.OrdinalIgnoreCase) || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".md", StringComparison.OrdinalIgnoreCase)) && File.Exists(file);
+    }
+    private void WindowPreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        e.Effects = files != null && files.Any(IsSupportedDropFile) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+    private void WindowPreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+        OpenDroppedFiles(files, interactive: true);
+    }
+    internal int OpenDroppedFiles(string[] files, bool interactive = false)
+    {
+        var supported = files.Where(IsSupportedDropFile).ToList();
+        if (supported.Count == 0)
+        {
+            if (interactive) MessageBox.Show(this, "仅支持拖放打开 .docx、.txt 或 .md 文件。", OpenFailureTitle);
+            return 0;
+        }
+        if (workspace != null)
+        {
+            var failures = new System.Collections.Generic.List<string>();
+            var opened = 0;
+            foreach (var file in supported)
+            {
+                try { workspace.OpenDocument(file, workspaceDocument?.Group); opened++; }
+                catch (Exception ex) { failures.Add(DescribeOpenFailure(ex, file)); }
+            }
+            if (interactive && failures.Count > 0)
+                MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, failures), OpenFailureTitle);
+            return opened;
+        }
+        if (interactive && !CanLeave()) return 0;
+        try { OpenDocument(supported[0]); return 1; }
+        catch (Exception ex)
+        {
+            if (interactive) MessageBox.Show(this, DescribeOpenFailure(ex, supported[0]), OpenFailureTitle);
+            else throw;
+            return 0;
+        }
     }
     internal const string OpenFailureTitle = "打开失败";
     // Keep the dialog actionable and truthful: LoadDocument commits only after
@@ -200,22 +259,55 @@ public partial class MainWindow : Window
     }
     // Convert the whole file before touching editor state so a failed open
     // leaves the current document, path and dirty flag untouched.
-    internal void LoadDocument(string fileName)
+    // Faithful strict read first; files it rejects (styles, sections, fields...) open in lossy compatibility mode with a status notice.
+    internal void OpenDocument(string fileName)
     {
-        var loaded = DocxStore.Load(fileName);
+        var ext = Path.GetExtension(fileName);
+        if (ext.Equals(".txt", StringComparison.OrdinalIgnoreCase))
+        {
+            LoadDocument(fileName, DocxStore.LoadText(fileName));
+            return;
+        }
+        if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            LoadDocument(fileName, DocxStore.LoadMarkdown(fileName));
+            return;
+        }
+        try { LoadDocument(fileName); }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException) { LoadDocument(fileName, DocxStore.LoadLenient(fileName)); }
+    }
+    internal void LoadDocument(string fileName) => LoadDocument(fileName, DocxStore.Load(fileName));
+    private void LoadDocument(string fileName, TextDocument loaded)
+    {
         var flow = DocumentBridge.ToFlow(loaded);
         Editor.Document = flow;
         // Imported files save to a new path because only a formatting subset is supported.
-        path = null; sourceFile = Path.GetFullPath(fileName); openedName = Path.GetFileName(fileName); MarkClean(); ResetHistory();
+        path = null; sourceFile = Path.GetFullPath(fileName); openedName = Path.GetFileName(fileName); importNotice = loaded.ImportNotice; MarkClean(); ResetHistory();
         UpdateDocumentInfo(); RefreshSearch(false); WorkspaceScroll.ScrollToTop(); Editor.Focus();
     }
+    internal string SuggestSaveFileName()
+    {
+        var source = path ?? openedName;
+        if (string.IsNullOrWhiteSpace(source)) return "未命名文档.docx";
+        var stem = Path.GetFileNameWithoutExtension(source);
+        if (string.IsNullOrWhiteSpace(stem)) stem = "未命名文档";
+        return stem.EndsWith("-副本", StringComparison.Ordinal) ? stem + ".docx" : stem + "-副本.docx";
+    }
+    private SaveFileDialog CreateSaveDialog(string title)
+    {
+        var dialog = new SaveFileDialog { Title = title, Filter = "DOCX 文档|*.docx", DefaultExt = ".docx", AddExtension = true, FileName = SuggestSaveFileName() };
+        var dir = Path.GetDirectoryName(path ?? sourceFile);
+        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dialog.InitialDirectory = dir;
+        return dialog;
+    }
     private void SaveClick(object sender, RoutedEventArgs e) => Save();
+    private void SaveAsClick(object sender, RoutedEventArgs e) => SaveAs();
     private bool Save()
     {
         var destination = path;
         if (destination == null)
         {
-            var dialog = new SaveFileDialog { Filter = "DOCX 文档|*.docx", DefaultExt = ".docx", AddExtension = true };
+            var dialog = CreateSaveDialog("保存文档");
             if (dialog.ShowDialog(this) != true) return false;
             destination = dialog.FileName;
         }
@@ -225,11 +317,21 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败"); return false; }
     }
+    private bool SaveAs()
+    {
+        var dialog = CreateSaveDialog("另存为");
+        if (dialog.ShowDialog(this) != true) return false;
+        try
+        {
+            SaveDocument(dialog.FileName); return true;
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "另存为失败"); return false; }
+    }
     internal void SaveDocument(string destination)
     {
         workspace?.CheckSaveTarget(this, destination);
         DocxStore.Save(destination, DocumentBridge.FromFlow(Editor.Document));
-        path = Path.GetFullPath(destination); openedName = Path.GetFileName(destination); MarkClean();
+        path = Path.GetFullPath(destination); openedName = Path.GetFileName(destination); importNotice = null; MarkClean();
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -264,6 +366,12 @@ public partial class MainWindow : Window
         if (WorkspaceKey(e)) { e.Handled = true; return; }
         if (TableKey(e)) { e.Handled = true; return; }
         if (ListKey(e)) { e.Handled = true; return; }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S)
+        { SaveAs(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.V && Editor.IsKeyboardFocusWithin)
+        { PastePlainTextCommand(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K && Editor.IsKeyboardFocusWithin)
+        { ShowHyperlinkDialog(SelectedHyperlink()); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.F || e.Key == Key.H))
         { ShowSearch(e.Key == Key.H); e.Handled = true; return; }
         if (e.Key == Key.F3 && SearchQuery.Text.Length > 0)

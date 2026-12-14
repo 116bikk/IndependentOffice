@@ -40,6 +40,7 @@ static class Checks
         var path = Path.Combine(root, "independent-roundtrip.docx");
         var results = new List<string>();
         if (mode == "import-probe") { var imported=IndependentOffice.Writer.DocxStore.Load(args[2]); results.Add($"PASS imported {imported.Paragraphs.Count} paragraphs"); }
+        else if (mode == "compat-import") { results.AddRange(CompatImportChecks.Run(root)); }
         else if (mode == "import-compatibility") { results.AddRange(ImportCompatibilityChecks.Run(root)); }
         else if (mode == "paged-host") { PagedEditingChecks.Host(root); }
         else if (mode == "paged-ui-verify") { results.AddRange(PagedEditingChecks.VerifyDesktopSelection(root)); }
@@ -135,6 +136,10 @@ static class Checks
         else if (mode == "pictures-desktop")
         {
             results.AddRange(PictureChecks.Desktop(root));
+        }
+        else if (mode == "hyperlinks-write" || mode == "hyperlinks-verify")
+        {
+            results.AddRange(HyperlinkChecks.Run(root, mode == "hyperlinks-verify"));
         }
         else if (mode == "pictures-write" || mode == "pictures-verify")
         {

@@ -137,7 +137,7 @@ internal static class AssistantChecks
         int failedModel=0; string? failedBody=null; var failedHosts=new List<string>();
         using var failingWeb=new HttpClient(new Handler((request,_)=>{
             Require(request.Headers.Authorization==null && request.RequestUri!.Scheme=="https","Failed lookup attached a key or left HTTPS");
-            failedHosts.Add(request.RequestUri.Host);
+            failedHosts.Add(request.RequestUri!.Host);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway){Content=new StringContent("down")});
         }));
         using var fallbackModel=new HttpClient(new Handler(async(request,c)=>{
@@ -166,8 +166,8 @@ internal static class AssistantChecks
         int topicModel=0; string? topicBody=null; var topicUrls=new List<string>();
         using var topicWeb=new HttpClient(new Handler((request,_)=>{
             Require(request.Headers.Authorization==null && request.RequestUri!.Scheme=="https","Topic lookup attached a key or left HTTPS");
-            topicUrls.Add(request.RequestUri.AbsoluteUri);
-            var query=TopicQuery(request.RequestUri);
+            topicUrls.Add(request.RequestUri!.AbsoluteUri);
+            var query=TopicQuery(request.RequestUri!);
             if(request.RequestUri.Host.Contains("duckduckgo")){
                 Require(query.Contains("未来") && query.Contains("ai",StringComparison.OrdinalIgnoreCase) && query!="写" && !query.StartsWith("写"),"Writing prompt was searched as the character 写");
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(mixedHtml,Encoding.UTF8,"text/html")});
@@ -192,8 +192,8 @@ internal static class AssistantChecks
         var rocketUrls=new List<string>();
         using var rocketWeb=new HttpClient(new Handler((request,_)=>{
             Require(request.Headers.Authorization==null && request.RequestUri!.Scheme=="https","Rocket lookup attached a key or left HTTPS");
-            rocketUrls.Add(request.RequestUri.AbsoluteUri);
-            var query=TopicQuery(request.RequestUri);
+            rocketUrls.Add(request.RequestUri!.AbsoluteUri);
+            var query=TopicQuery(request.RequestUri!);
             if(request.RequestUri.Host.Contains("duckduckgo")){
                 Require(query.Contains("spacex",StringComparison.OrdinalIgnoreCase) && query.Contains("火箭") && !query.Contains("写") && !query.EndsWith("的报道"),"Rocket writing prompt was not searched as the recovery itself");
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("<html></html>",Encoding.UTF8,"text/html")});
@@ -213,9 +213,9 @@ internal static class AssistantChecks
         int dictionaryModel=0; string? dictionaryBody=null;
         using var dictionaryWeb=new HttpClient(new Handler((request,_)=>{
             Require(request.Headers.Authorization==null && request.RequestUri!.Scheme=="https","Dictionary lookup attached a key or left HTTPS");
-            var query=TopicQuery(request.RequestUri);
+            var query=TopicQuery(request.RequestUri!);
             Require(query.Contains("未来") && query.Contains("ai",StringComparison.OrdinalIgnoreCase) && query!="写","Off-topic lookup searched the character 写");
-            if(request.RequestUri.Host.Contains("duckduckgo") || request.RequestUri.Host.Contains("bing"))
+            if(request.RequestUri!.Host.Contains("duckduckgo") || request.RequestUri.Host.Contains("bing"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(dictionaryHtml,Encoding.UTF8,"text/html")});
             throw new InvalidDataException("Off-topic dictionary page was fetched: "+request.RequestUri);
         }));

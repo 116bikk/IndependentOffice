@@ -7,9 +7,16 @@ public enum TableAlignment { Left, Center, Right }
 public enum ListKind { None, Bullet, Decimal }
 public record InlinePicture(string Base64, string ContentType, double WidthPoints, double HeightPoints, string AltText = "");
 public record TextSegment(string Text, bool Bold, bool Italic = false, bool Underline = false,
-    string FontFamily = "Microsoft YaHei", double FontSizePoints = 13.5, InlinePicture? Picture = null, InlineEquation? Equation = null);
+    string FontFamily = "Microsoft YaHei", double FontSizePoints = 13.5, InlinePicture? Picture = null, InlineEquation? Equation = null,
+    HyperlinkData? Link = null);
 public enum EquationKind { Fraction, Superscript, Subscript, SquareRoot }
 public record InlineEquation(EquationKind Kind, string Base, string Argument = "");
+public enum HyperlinkKind { Web, Mail, File, Internal, External, Preserved }
+// Target is the relationship address, a file path, or an in-document anchor.
+// PreservedMarkup keeps an unsupported hyperlink or HYPERLINK field so save does not drop it.
+public record HyperlinkData(HyperlinkKind Kind, string Target, string? Anchor = null, string? Tooltip = null,
+    bool History = false, string? TargetFrame = null, string? DocLocation = null,
+    string? PreservedMarkup = null, string? PreservedText = null, string? PreservedRelationshipTarget = null);
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(TextParagraph), "paragraph")]
 [JsonDerivedType(typeof(DocumentTable), "table")]
@@ -27,6 +34,9 @@ public record TextDocument
 {
     public PageLayout Page { get; init; } = PageLayout.Default;
     public List<DocumentBlock> Blocks { get; init; }
+    // Set when a package contains stories this editor does not load. Not document content.
+    [JsonIgnore]
+    public string? ImportNotice { get; init; }
     // Compatibility view for paragraph-level formatting and existing callers.
     // Table cells participate in document order; Blocks is the sole stored tree.
     [JsonIgnore]

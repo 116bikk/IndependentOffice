@@ -93,6 +93,22 @@ public static partial class DocxStore
     private static string Signature(OpenXmlElement element) => element.NamespaceUri + ":" + element.LocalName + "[" +
         string.Join(";", element.GetAttributes().OrderBy(a => a.NamespaceUri).ThenBy(a => a.LocalName).Select(a => a.NamespaceUri + ":" + a.LocalName + "=" + a.Value)) + "](" +
         string.Join("", element.ChildElements.Select(Signature)) + ")";
+    // Tables made by Word/WPS carry style, look, row-height and cell-shading markup that this editor does not model.
+    // Drop that cosmetic markup (and fill default borders/margins) so real-world tables open; structure checks still reject the rest.
+    private static W.Table NormalizeTable(W.Table source, System.Collections.Generic.List<double> widths)
+    {
+        var table = (W.Table)source.CloneNode(true);
+        var props = table.GetFirstChild<W.TableProperties>()!;
+        var d = DefaultTableProperties(new DocumentTable(widths, new System.Collections.Generic.List<DocumentRow>(), null, TableAlignment.Left));
+        foreach (var e in props.ChildElements.Where(e => e is W.TableStyle or W.TableLook or W.TableWidth or W.TableLayout or W.TableCaption or W.TableDescription).ToList()) e.Remove();
+        T Take<T>(T fallback) where T : OpenXmlElement { var e = props.GetFirstChild<T>(); e?.Remove(); return e ?? (T)fallback.CloneNode(true); }
+        var jc = Take(d.TableJustification!); var borders = Take(d.TableBorders!); var margins = Take(d.TableCellMarginDefault!);
+        var rest = props.ChildElements.ToList(); props.RemoveAllChildren();
+        props.Append((OpenXmlElement)d.TableWidth!.CloneNode(true), jc, borders, (OpenXmlElement)d.TableLayout!.CloneNode(true), margins);
+        props.Append(rest);
+        foreach (var rowProps in table.Elements<W.TableRow>().SelectMany(r => r.Elements<W.TableRowProperties>()).ToList()) rowProps.Remove();
+        return table;
+    }
     private static DocumentTable ReadTable(MainDocumentPart part, W.Table table)
     {
         if (table.ChildElements.Any(e => e is not W.TableProperties and not W.TableGrid and not W.TableRow) ||
@@ -108,6 +124,7 @@ public static partial class DocxStore
             if (!int.TryParse(c.Width?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value)) throw new InvalidDataException("表格列宽无效。");
             return value / 20.0;
         }).ToList();
+        table = NormalizeTable(table, widths);
         var rows = new System.Collections.Generic.List<DocumentRow>();
         foreach (var row in table.Elements<W.TableRow>())
         {
@@ -120,6 +137,11 @@ public static partial class DocxStore
                 if(span<1 || column+span>widths.Count)throw new InvalidDataException("合并单元格超出表格网格。");
                 var expected=CellProperties(widths.Skip(column).Take(span).Sum());
                 if(span>1)expected.Append(new W.GridSpan{Val=span});
+                var original=cell.GetFirstChild<W.TableCellProperties>();
+                if(original?.VerticalMerge!=null||original?.HorizontalMerge!=null)
+                    throw new NotSupportedException("暂不支持合并、嵌套、单元格样式或不同列宽的表格。");
+                // Word/WPS cell shading, vAlign and tcW variants are cosmetic here; they are not written to the copy.
+                if(original!=null&&cell.Elements<W.TableCellProperties>().Count()==1){original.Remove();cell.PrependChild(expected.CloneNode(true));}
                 if (column >= widths.Count || cell.Elements<W.TableCellProperties>().Count() != 1 ||
                     Signature(cell.GetFirstChild<W.TableCellProperties>()!) != Signature(expected) ||
                     cell.ChildElements.Any(e => e is not W.TableCellProperties and not W.Paragraph))

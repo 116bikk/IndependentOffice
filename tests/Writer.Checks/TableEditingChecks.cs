@@ -102,8 +102,10 @@ internal static class TableEditingChecks
         bool outside=false;try{w.EditTable(TableEdit.DeleteTable);}catch(InvalidOperationException){outside=true;}
         Require(outside,"Outside-table command accepted");Equal(initial,Capture(w));
         var commands=w.TableActionsButton.ContextMenu!.Items.OfType<MenuItem>().Where(i=>i.Tag is TableEdit).ToList();
-        Require(commands.Count==7 && commands.All(i=>!i.IsEnabled),"Outside-table menu not disabled");Locate(w);Require(commands.All(i=>i.IsEnabled),"Caret table actions not enabled");
-        results.Add("PASS: selection/outside-table edits reject without changes and actual XAML menu enables seven actions only at a cell caret");
+        Require(commands.Count==9 && commands.All(i=>!i.IsEnabled),"Outside-table menu not disabled");
+        Locate(w);
+        Require(commands.Where(i=>(TableEdit)i.Tag!=TableEdit.SplitCell).All(i=>i.IsEnabled) && !commands.Single(i=>(TableEdit)i.Tag==TableEdit.SplitCell).IsEnabled,"Caret table actions enablement mismatch");
+        results.Add("PASS: selection/outside-table edits reject without changes and actual XAML menu enables valid table actions only at a cell caret");
         foreach(var config in new[]{(50,2,TableEdit.RowAfter),(2,12,TableEdit.ColumnAfter),(25,12,TableEdit.RowAfter)})
         {
             var limit=TextDocument.FromBlocks(new DocumentBlock[]{TableBridge.Create(config.Item1,config.Item2)});var file=Path.Combine(root,"limit.docx");DocxStore.Save(file,limit);w.LoadDocument(file);Locate(w);var instance=w.Editor.Document;
@@ -142,6 +144,21 @@ internal static class TableEditingChecks
         w.LoadDocument(spannedPath); Locate(w,0,0);
         bool blocked=false; try{w.EditTable(TableEdit.ColumnAfter);}catch(NotSupportedException){blocked=true;}
         Require(blocked,"Column insert on a horizontal span was accepted"); Equal(spannedDoc,Capture(w));
+        w.LoadDocument(basePath); Locate(w,0,0);
+        w.EditTable(TableEdit.MergeRight);
+        var mergedModel=Model(Capture(w));
+        Require(mergedModel.Rows[0].Cells.Count==1 && mergedModel.Rows[0].Cells[0].ColumnSpan==2,"MergeRight did not combine the first row cells");
+        bool cannotMergeEdge=false; try{w.EditTable(TableEdit.MergeRight);}catch(InvalidOperationException){cannotMergeEdge=true;}
+        Require(cannotMergeEdge,"MergeRight at row end was accepted");
+        var mergedFile=Path.Combine(root,"merge-right.docx"); w.SaveDocument(mergedFile); Equal(Capture(w),DocxStore.Load(mergedFile)); Schema(mergedFile);
+        w.EditTable(TableEdit.SplitCell);
+        var splitModel=Model(Capture(w));
+        Require(splitModel.Rows[0].Cells.Count==2 && splitModel.Rows[0].Cells.All(c=>c.ColumnSpan==1),"SplitCell did not restore separate cells");
+        bool cannotSplitUnmerged=false; try{w.EditTable(TableEdit.SplitCell);}catch(InvalidOperationException){cannotSplitUnmerged=true;}
+        Require(cannotSplitUnmerged,"SplitCell on an unmerged cell was accepted");
+        Require(w.Editor.Undo(),"SplitCell undo unavailable"); Require(Model(Capture(w)).Rows[0].Cells[0].ColumnSpan==2,"SplitCell undo did not restore merge");
+        Require(w.Editor.Undo(),"MergeRight undo unavailable"); Equal(initial,Capture(w));
+        results.Add("PASS: MergeRight and SplitCell preserve content, round-trip through schema-valid DOCX, guard boundaries, and undo cleanly");
         results.Add("PASS: horizontal span keeps its merged cell when a neighboring row is deleted or inserted, and the caret stays in that cell");
         w.LoadDocument(basePath); Locate(w,0,0);
         var selectedCell=Flow(w).RowGroups[0].Rows[0].Cells[0];

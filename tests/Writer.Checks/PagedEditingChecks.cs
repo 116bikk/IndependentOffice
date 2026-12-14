@@ -262,7 +262,8 @@ internal static class PagedEditingChecks
             if(SheetOf(window, rect.Top)!=SheetOf(window, rect.Bottom-1))throw new Exception("Fitting image or formula crossed an editing sheet");
         }
         var tallBytes=new byte[20*400*4];
-        for(int i=0;i<tallBytes.Length;i+=4){tallBytes[i]=20;tallBytes[i+1]=80;tallBytes[i+2]=140;tallBytes[i+3]=255;}
+        // Bgra32 is blue, green, red, alpha. The later-page checks look for this blue.
+        for(int i=0;i<tallBytes.Length;i+=4){tallBytes[i]=140;tallBytes[i+1]=80;tallBytes[i+2]=20;tallBytes[i+3]=255;}
         var tallSource=System.Windows.Media.Imaging.BitmapSource.Create(20,400,96,96,System.Windows.Media.PixelFormats.Bgra32,null,tallBytes,20*4);
         var tallEncoder=new System.Windows.Media.Imaging.PngBitmapEncoder(); tallEncoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(tallSource));
         using var tallStream=new System.IO.MemoryStream(); tallEncoder.Save(tallStream);

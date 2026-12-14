@@ -48,7 +48,14 @@ public sealed class PagedEditorPresenter : FrameworkElement
             // otherwise arranging the caret sheet schedules another reflow forever.
             editor.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > .5) { layoutDirty = true; Schedule(); } };
             editor.LayoutUpdated += (_, _) => { if (slices.Count == 0 && editor.Document.ContentStart.HasValidLayout) Schedule(); };
-            editor.RequestBringIntoView += (_, e) => { e.Handled = true; };
+            // The editor is offset onto the caret sheet, so its own bring-into-view
+            // rectangle is not the scroll coordinate. Reveal that sheet instead.
+            editor.RequestBringIntoView += (_, e) =>
+            {
+                e.Handled = true;
+                if (anchor != null || reflowing) return;
+                Reflow();
+            };
             Schedule();
         };
     }
@@ -105,14 +112,27 @@ public sealed class PagedEditorPresenter : FrameworkElement
                 if (structureChanged) InvalidateMeasure();
             }
             var caret = editor.CaretPosition.GetCharacterRect(LogicalDirection.Forward);
+            // An unmeasured caret reports an infinite top and would be treated as the
+            // last sheet, after which a real measurement no longer counts as a move.
+            if (caret.IsEmpty || !double.IsFinite(caret.Top) || !double.IsFinite(caret.Bottom))
+            {
+                if (structureChanged)
+                {
+                    PagesChanged?.Invoke();
+                    InvalidateArrange();
+                    InvalidateVisual();
+                }
+                return;
+            }
             int active = 1;
             for (int i = slices.Count - 1; i >= 0; i--) if (caret.Top >= slices[i].Start - .5) { active = i + 1; break; }
             bool moved = CaretPage != active; CaretPage = active;
             if (structureChanged || moved) PagesChanged?.Invoke();
             if (structureChanged || moved) InvalidateArrange();
             InvalidateVisual();
-            // A drag owns the scroll position. BringIntoView would fight the autoscroll.
-            if (anchor == null && moved && editor.IsKeyboardFocusWithin)
+            // A drag owns the scroll position. Find can move the caret while the
+            // search box has focus, and that match still has to reach the viewport.
+            if (anchor == null && moved)
             {
                 var target = new Rect(page.Padding.Left, (active - 1) * (page.HeightDip + Gap) + page.Padding.Top + caret.Top - slices[active - 1].Start,
                     Math.Max(2, caret.Width), Math.Max(20, caret.Height));
