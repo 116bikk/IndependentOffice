@@ -37,6 +37,22 @@ public partial class MainWindow
         }
         finally { updatingTypography = false; }
     }
+    internal void ClearFormatting()
+    {
+        Editor.BeginChange();
+        try
+        {
+            Editor.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
+            Editor.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
+            if (SelectedHyperlink() == null)
+                Editor.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, new TextDecorationCollection());
+            Editor.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily("Microsoft YaHei"));
+            Editor.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, 18.0);
+        }
+        finally { Editor.EndChange(); }
+        TypographyStatus.Text = "已清除文字格式";
+        Editor.Focus(); UpdateFormattingState();
+    }
     internal bool ApplyFontSize(double points)
     {
         if (!double.IsFinite(points) || points < 1 || points > 400 || Math.Abs(points * 2 - Math.Round(points * 2)) > 0.00001)

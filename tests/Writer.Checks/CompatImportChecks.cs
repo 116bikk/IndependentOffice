@@ -196,7 +196,7 @@ internal static class CompatImportChecks
         var gbkPath = Path.Combine(root, "计划书草稿.txt");
         File.WriteAllBytes(gbkPath, Encoding.GetEncoding("GB18030").GetBytes("第一行中文\r\n第二行正文"));
         var mdPath = Path.Combine(root, "readme-note.md");
-        File.WriteAllText(mdPath, "# 标题\n含**粗体**、*斜体*、`代码`与[官网](https://example.com)以及[跳到章节](#第二章)\n- 项一\n  - 子项\n1. 步骤一\n2. 步骤二\n## 第二章\n正文结束", new UTF8Encoding(false));
+        File.WriteAllText(mdPath, "# 标题\n含**粗体**、*斜体*、`代码`与[官网](https://example.com)以及[跳到章节](#第二章)\n- 项一\n  - 子项\n1. 步骤一\n2. 步骤二\n| 指标 | 目标 |\n| --- | --- |\n| 用户 | 10万 |\n## 第二章\n正文结束", new UTF8Encoding(false));
         var badDrop = Path.Combine(root, "ignored.bin");
         File.WriteAllBytes(badDrop, new byte[] { 1, 2, 3 });
         var dropWin = new MainWindow();
@@ -225,9 +225,21 @@ internal static class CompatImportChecks
         var mdCopy = Path.Combine(root, "readme-note-副本.docx");
         dropWin.SaveDocument(mdCopy);
         Require(DocxStore.Load(mdCopy).Blocks.Count == mdModel.Blocks.Count, "Markdown DOCX copy did not reopen strictly");
+        var mdTable = mdModel.Blocks.OfType<DocumentTable>().Single();
+        Require(mdTable.Rows.Count == 2 && mdTable.ColumnWidths.Count == 2 &&
+            ParaText(mdTable.Rows[0].Cells[0].Paragraphs[0]) == "指标" && mdTable.Rows[0].Cells[0].Paragraphs[0].Segments.All(s => s.Bold) &&
+            ParaText(mdTable.Rows[1].Cells[1].Paragraphs[0]) == "10万", "Markdown pipe table import failed");
+        var exportedMd = Path.Combine(root, "exported-roundtrip.md");
+        var exportedTxt = Path.Combine(root, "exported-roundtrip.txt");
+        dropWin.ExportDocument(exportedMd, "md");
+        dropWin.ExportDocument(exportedTxt, "txt");
+        var mdOut = File.ReadAllText(exportedMd, Encoding.UTF8);
+        var txtOut = File.ReadAllText(exportedTxt, Encoding.UTF8);
+        Require(mdOut.Contains("# 标题") && mdOut.Contains("**粗体**") && mdOut.Contains("| 指标 | 目标 |") && mdOut.Contains("| 用户 | 10万 |"), "Markdown export missing expected syntax: " + mdOut);
+        Require(txtOut.Contains("指标\t目标") && txtOut.Contains("用户\t10万") && txtOut.Contains("1. 步骤一"), "Plain-text export missing expected table/list content");
         Require(dropWin.TryJumpToAnchor("第二章") && DocumentBridge.Text(dropWin.Editor.CaretPosition.Paragraph!.ContentStart, dropWin.Editor.CaretPosition.Paragraph!.ContentEnd).Trim() == "第二章",
             "Internal anchor jump did not move caret to matching heading");
-        results.Add("PASS: UTF-8/GB18030 .txt and structured .md open via drag-drop, jump to #anchors, and save strictly to DOCX");
+        results.Add("PASS: UTF-8/GB18030 .txt and structured .md (with pipe tables) import, jump to #anchors, save strictly to DOCX, and export back to .md/.txt");
 
         // Fifth sample: safe external clipboard paste (RTF+text sanitized) and screenshot bitmap paste.
         var pasteWin = new MainWindow();
@@ -253,6 +265,46 @@ internal static class CompatImportChecks
         pasteWin.SaveDocument(shotCopy);
         Require(DocxStore.Load(shotCopy).Paragraphs.SelectMany(p => p.Segments).Any(s => s.Picture != null), "Screenshot DOCX did not reopen strictly");
         results.Add("PASS: external RTF/text paste sanitizes safely for DOCX save with undo; screenshot bitmap paste inserts valid PNG InlinePicture");
+
+        // Sixth sample: DOCX footnotes extracted inline [1] + appended notes section, plus InsertPageBreak and ClearFormatting.
+        var fnDocPath = Path.Combine(root, "with-footnotes.docx");
+        using (var package = WordprocessingDocument.Create(fnDocPath, WordprocessingDocumentType.Document))
+        {
+            var main = package.AddMainDocumentPart();
+            var fnPart = main.AddNewPart<FootnotesPart>();
+            fnPart.Footnotes = new W.Footnotes(
+                new W.Footnote { Type = W.FootnoteEndnoteValues.Separator, Id = 0 },
+                new W.Footnote(new W.Paragraph(new W.Run(new W.Text("参考来源说明")))) { Id = 1 });
+            main.Document = new W.Document(new W.Body(
+                new W.Paragraph(new W.Run(new W.Text("关键结论")), new W.Run(new W.FootnoteReference { Id = 1 }))));
+        }
+        var fnDoc = DocxStore.LoadLenient(fnDocPath);
+        var fnTexts = fnDoc.Paragraphs.Select(ParaText).ToList();
+        Require(fnTexts.Contains("关键结论[1]") && fnTexts.Contains("附注（原脚注/尾注）") && fnTexts.Contains("[1] 参考来源说明"),
+            "Footnotes were not extracted cleanly: " + string.Join(" | ", fnTexts));
+        Require(fnDoc.ImportNotice != null && fnDoc.ImportNotice.Contains("已将 1 条脚注/尾注附于文末") && !fnDoc.ImportNotice.Contains("未载入脚注"),
+            "Footnote notice incorrect: " + fnDoc.ImportNotice);
+
+        var fmtWin = new MainWindow();
+        fmtWin.Editor.ApplyTemplate();
+        fmtWin.Editor.Selection.Text = "第一页标题第二页正文";
+        fmtWin.Editor.SelectAll();
+        fmtWin.ApplyFontSize(22);
+        fmtWin.Editor.Selection.ApplyPropertyValue(System.Windows.Documents.TextElement.FontWeightProperty, System.Windows.FontWeights.Bold);
+        fmtWin.Editor.Selection.ApplyPropertyValue(System.Windows.Documents.TextElement.FontStyleProperty, System.Windows.FontStyles.Italic);
+        fmtWin.ClearFormatting();
+        var cleared = DocumentBridge.FromFlow(fmtWin.Editor.Document).Paragraphs[0].Segments.Single();
+        Require(!cleared.Bold && !cleared.Italic && Math.Abs(cleared.FontSizePoints - 13.5) < 0.01 && cleared.FontFamily == "Microsoft YaHei",
+            "ClearFormatting did not reset text style");
+        var splitPos = fmtWin.Editor.Document.ContentStart.GetPositionAtOffset(7) ?? fmtWin.Editor.Document.ContentEnd;
+        fmtWin.Editor.CaretPosition = splitPos;
+        Require(fmtWin.InsertPageBreak(), "InsertPageBreak returned false on normal body paragraph");
+        var pagedModel = DocumentBridge.FromFlow(fmtWin.Editor.Document);
+        Require(pagedModel.Paragraphs.Count == 2 && pagedModel.Paragraphs[1].PageBreakBefore, "InsertPageBreak did not create page-break-before paragraph");
+        var pbFile = Path.Combine(root, "inserted-page-break.docx");
+        fmtWin.SaveDocument(pbFile);
+        Require(DocxStore.Load(pbFile).Paragraphs[1].PageBreakBefore, "Inserted page break did not persist through DOCX");
+        results.Add("PASS: DOCX footnotes extract as [1] + end notes; ClearFormatting resets styles and InsertPageBreak persists through DOCX");
         return results;
     }
 }

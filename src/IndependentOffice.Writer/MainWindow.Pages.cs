@@ -46,13 +46,44 @@ public partial class MainWindow
             if(paragraph==null)return;
             Editor.BeginChange();
             try {paragraph.BreakPageBefore=breakBefore.IsChecked;} finally {Editor.EndChange();}
-            RefreshDirtyState(); UpdateTitle();
+            RefreshDirtyState(); UpdateTitle(); UpdatePagePresentation();
             PaperStatus.Text="已更新段前分页 · 可在分页预览中查看";
         };
         menu.Items.Add(breakBefore);
         more.Click+=(_,_)=>ShowPageTools();menu.Items.Add(more);
         var preview=new MenuItem {Header="分页预览与打印…",InputGestureText="Ctrl+P"};
         preview.Click+=(_,_)=>OpenPrintPreview(); menu.Items.Add(preview);
+    }
+    internal bool InsertPageBreak()
+    {
+        var current = Editor.CaretPosition.Paragraph;
+        if (current == null || current.Parent is not FlowDocument)
+        {
+            PaperStatus.Text = "请在正文普通段落中插入分页符";
+            return false;
+        }
+        Editor.BeginChange();
+        try
+        {
+            if (!Editor.Selection.IsEmpty) Editor.Selection.Text = "";
+            var insertion = Editor.CaretPosition.GetInsertionPosition(LogicalDirection.Forward) ?? Editor.CaretPosition;
+            var nextStart = insertion.InsertParagraphBreak();
+            var next = nextStart.Paragraph;
+            if (next != null && next.Parent is FlowDocument)
+            {
+                if (double.IsNaN(next.Margin.Left) || double.IsNaN(next.Margin.Top)) next.Margin = new Thickness(0);
+                next.BreakPageBefore = true;
+            }
+            Editor.CaretPosition = nextStart;
+        }
+        finally { Editor.EndChange(); }
+        RefreshDirtyState(); UpdateTitle(); UpdatePagePresentation(); Editor.Focus();
+        PaperStatus.Text = "已插入分页符 · 新段落从下一页开始";
+        return true;
+    }
+    private void InsertPageBreakClick(object sender, RoutedEventArgs e)
+    {
+        if (!InsertPageBreak()) MessageBox.Show(this, "请在正文普通段落中插入分页符（表格或列表内暂不支持）。", "插入分页符");
     }
     private void OpenPrintPreview()
     {

@@ -33,7 +33,7 @@ public static partial class DocxStore
         public CompatR Copy() => (CompatR)MemberwiseClone();
     }
     private readonly record struct ThemeFonts(string? MajorEa, string? MinorEa, string? MajorLatin, string? MinorLatin);
-    private sealed class CompatStats { public int Paragraphs, Tables, Drawings, TextBoxes; public bool Sections, Fields; }
+    private sealed class CompatStats { public int Paragraphs, Tables, Drawings, TextBoxes, Notes; public bool Sections, Fields; }
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -249,11 +249,48 @@ public static partial class DocxStore
             foreach (var link in p.Elements<W.Hyperlink>().ToList()) FlattenFields(link, stats);
         }
 
+        // Collect footnotes/endnotes so inline references become [1], [2]... and note bodies append at document end.
+        var noteTexts = new List<string>();
+        var footnoteNumbers = new Dictionary<long, int>();
+        var endnoteNumbers = new Dictionary<long, int>();
+        static string NoteBodyText(OpenXmlElement note) =>
+            string.Join(" ", note.Elements<W.Paragraph>()
+                .Select(np => string.Concat(np.Descendants<W.Text>().Select(t => t.Text)).Trim())
+                .Where(s => s.Length > 0));
+        if (main.FootnotesPart?.Footnotes is { } fnPart)
+        {
+            foreach (var fn in fnPart.Elements<W.Footnote>())
+            {
+                if (fn.Type?.Value is { } t && t != W.FootnoteEndnoteValues.Normal) continue;
+                if (fn.Id?.Value is not long id || id <= 0) continue;
+                var text = NoteBodyText(fn);
+                if (text.Length == 0) continue;
+                footnoteNumbers[id] = noteTexts.Count + 1;
+                noteTexts.Add(text);
+            }
+        }
+        if (main.EndnotesPart?.Endnotes is { } enPart)
+        {
+            foreach (var en in enPart.Elements<W.Endnote>())
+            {
+                if (en.Type?.Value is { } t && t != W.FootnoteEndnoteValues.Normal) continue;
+                if (en.Id?.Value is not long id || id <= 0) continue;
+                var text = NoteBodyText(en);
+                if (text.Length == 0) continue;
+                endnoteNumbers[id] = noteTexts.Count + 1;
+                noteTexts.Add(text);
+            }
+        }
+
         // 2. Runs: keep only what the model reads; drop objects it cannot hold.
         foreach (var run in body.Descendants<W.Run>().ToList())
             foreach (var child in run.ChildElements.ToList())
             {
                 if (child is W.NoBreakHyphen) { child.InsertBeforeSelf(new W.Text("-")); child.Remove(); continue; }
+                if (child is W.FootnoteReference fref && fref.Id?.Value is long fid && footnoteNumbers.TryGetValue(fid, out var fnNum))
+                { child.InsertBeforeSelf(new W.Text($"[{fnNum}]")); child.Remove(); continue; }
+                if (child is W.EndnoteReference eref && eref.Id?.Value is long eid && endnoteNumbers.TryGetValue(eid, out var enNum))
+                { child.InsertBeforeSelf(new W.Text($"[{enNum}]")); child.Remove(); continue; }
                 var keep = child is W.RunProperties or W.Text or W.TabChar or W.CarriageReturn or W.LastRenderedPageBreak or W.Drawing or W.FieldChar or W.FieldCode
                     || child is W.Break line && (line.Type == null || line.Type.Value == W.BreakValues.TextWrapping || IsPageBreak(line));
                 if (!keep) child.Remove();
@@ -411,15 +448,26 @@ public static partial class DocxStore
                 }
             }
         }
+        if (noteTexts.Count > 0)
+        {
+            stats.Notes = noteTexts.Count;
+            blocks.Add(new TextParagraph(ParagraphAlignment.Left, new() { new("附注（原脚注/尾注）", true, FontSizePoints: 12) }, SpaceBefore: 12, SpaceAfter: 4));
+            for (var ni = 0; ni < noteTexts.Count; ni++)
+                blocks.Add(new TextParagraph(ParagraphAlignment.Left, new() { new($"[{ni + 1}] {noteTexts[ni]}", false, FontSizePoints: 10.5) }, SpaceAfter: 2));
+        }
         var notes = new List<string>();
         if (stats.Sections) notes.Add("分节已统一为一种纸张");
         if (stats.TextBoxes > 0) notes.Add($"{stats.TextBoxes} 个文本框文字已提取为段落");
+        if (stats.Notes > 0) notes.Add($"已将 {stats.Notes} 条脚注/尾注附于文末");
         if (stats.Tables > 0) notes.Add($"{stats.Tables} 个复杂表格已转为文字");
         if (stats.Paragraphs > 0) notes.Add($"{stats.Paragraphs} 段格式已简化为纯文字");
         if (stats.Drawings > 0) notes.Add($"{stats.Drawings} 个浮动图形/对象未载入");
         if (stats.Fields) notes.Add("目录/页码等域已转为普通文字");
         var notice = "兼容模式打开：样式已转为直接格式" + (notes.Count > 0 ? "，" + string.Join("，", notes) : "");
-        var parts = UnmodeledPartsNotice(package);
+        var unmodeled = new List<string>();
+        if (main.HeaderParts.Any(h => HasStory(h.Header)) || main.FooterParts.Any(f => HasStory(f.Footer))) unmodeled.Add("页眉页脚");
+        if (main.WordprocessingCommentsPart?.Comments?.Elements<W.Comment>().Any() == true) unmodeled.Add("批注");
+        var parts = unmodeled.Count == 0 ? null : "未载入" + string.Join("、", unmodeled) + "，保存副本时不会写入";
         return TextDocument.FromBlocks(blocks) with { Page = page, ImportNotice = parts == null ? notice : notice + "；" + parts };
     }
 
@@ -540,7 +588,7 @@ public static partial class DocxStore
         return TextDocument.FromBlocks(blocks) with { ImportNotice = "已从纯文本导入，保存时将创建 DOCX 副本" };
     }
 
-    // Minimal Markdown -> DOCX subset: headings, bullet/numbered lists, quotes, code fences, bold/italic/code/links.
+    // Minimal Markdown -> DOCX subset: headings, pipe tables, bullet/numbered lists, quotes, code fences, bold/italic/code/links.
     public static TextDocument LoadMarkdown(string path)
     {
         var lines = ReadDecodedText(path).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
@@ -549,8 +597,9 @@ public static partial class DocxStore
         int listGroup = 0, currentListLevel = -1, currentListStart = 1;
         var currentListKind = ListKind.None;
         void ResetList() { currentListKind = ListKind.None; currentListLevel = -1; currentListStart = 1; }
-        foreach (var rawLine in lines)
+        for (var li = 0; li < lines.Length; li++)
         {
+            var rawLine = lines[li];
             var trimmed = rawLine.Trim();
             if (trimmed.StartsWith("```", StringComparison.Ordinal)) { inFence = !inFence; ResetList(); lastWasHeading = false; continue; }
             if (inFence)
@@ -568,6 +617,35 @@ public static partial class DocxStore
                 continue;
             }
             lastWasHeading = false;
+            if (li + 1 < lines.Length && trimmed.Contains('|') && IsMarkdownTableSeparator(lines[li + 1], out var sepCols))
+            {
+                var headerCells = SplitPipeRow(trimmed);
+                var cols = Math.Max(headerCells.Count, sepCols);
+                var tableRows = new List<List<string>> { headerCells };
+                var endIdx = li + 1;
+                while (endIdx + 1 < lines.Length && lines[endIdx + 1].Trim().Contains('|'))
+                {
+                    endIdx++;
+                    tableRows.Add(SplitPipeRow(lines[endIdx].Trim()));
+                }
+                if (cols >= 1 && cols <= TableBridge.MaxColumns && tableRows.Count <= TableBridge.MaxRows && tableRows.Count * cols <= TableBridge.MaxCells)
+                {
+                    ResetList();
+                    var bodyWidth = TableBridge.BodyWidthPoints(PageLayout.Default);
+                    var table = TableBridge.Create(tableRows.Count, cols, bodyWidth);
+                    for (var r = 0; r < tableRows.Count; r++)
+                        for (var c = 0; c < cols; c++)
+                        {
+                            var cellText = c < tableRows[r].Count ? tableRows[r][c] : "";
+                            var segs = cellText.Length == 0 ? new List<TextSegment>() : ParseMarkdownInlines(cellText, r == 0, 12);
+                            table.Rows[r].Cells[c] = new DocumentCell(new() { new TextParagraph(ParagraphAlignment.Left, segs) });
+                        }
+                    TableBridge.Validate(table);
+                    blocks.Add(table);
+                    li = endIdx;
+                    continue;
+                }
+            }
             var hashes = 0;
             while (hashes < 6 && hashes < trimmed.Length && trimmed[hashes] == '#') hashes++;
             if (hashes > 0 && hashes < trimmed.Length && trimmed[hashes] == ' ')
@@ -611,6 +689,173 @@ public static partial class DocxStore
         }
         if (blocks.Count == 0) blocks.Add(new TextParagraph(ParagraphAlignment.Left, new()));
         return TextDocument.FromBlocks(blocks) with { ImportNotice = "已从 Markdown 导入，保存时将创建 DOCX 副本" };
+    }
+
+    private static List<string> SplitPipeRow(string line)
+    {
+        var s = line.Trim();
+        if (s.StartsWith('|')) s = s[1..];
+        if (s.EndsWith('|') && !s.EndsWith("\\|", StringComparison.Ordinal)) s = s[..^1];
+        var cells = new List<string>();
+        var current = new StringBuilder();
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '\\' && i + 1 < s.Length && s[i + 1] == '|') { current.Append('|'); i++; continue; }
+            if (s[i] == '|') { cells.Add(current.ToString().Trim()); current.Clear(); continue; }
+            current.Append(s[i]);
+        }
+        cells.Add(current.ToString().Trim());
+        return cells;
+    }
+
+    private static bool IsMarkdownTableSeparator(string line, out int columns)
+    {
+        columns = 0;
+        var trimmed = line.Trim();
+        if (!trimmed.Contains('|') || !trimmed.Contains('-')) return false;
+        var cells = SplitPipeRow(trimmed);
+        if (cells.Count == 0) return false;
+        foreach (var cell in cells)
+        {
+            var c = cell.Trim();
+            if (c.Length == 0) return false;
+            var stripped = c.Trim(':');
+            if (stripped.Length == 0 || stripped.Any(ch => ch != '-')) return false;
+        }
+        columns = cells.Count;
+        return true;
+    }
+
+    public static void SaveMarkdown(string path, TextDocument document) =>
+        WriteTextAtomically(path, RenderMarkdown(document));
+
+    public static void SaveText(string path, TextDocument document) =>
+        WriteTextAtomically(path, RenderPlainText(document));
+
+    private static void WriteTextAtomically(string path, string content)
+    {
+        var full = Path.GetFullPath(path);
+        var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, content, new UTF8Encoding(false));
+            File.Move(temp, full, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    private static string FormatEquationText(InlineEquation eq) => eq.Kind switch
+    {
+        EquationKind.Fraction => $"{eq.Base}/{eq.Argument}",
+        EquationKind.Superscript => $"{eq.Base}^{eq.Argument}",
+        EquationKind.Subscript => $"{eq.Base}_{eq.Argument}",
+        EquationKind.SquareRoot => $"√({eq.Base})",
+        _ => eq.Base
+    };
+
+    private static string RenderMarkdown(TextDocument document)
+    {
+        var sb = new StringBuilder();
+        var listCounters = new Dictionary<int, int>();
+        string RenderSegments(List<TextSegment> segs, bool suppressBold)
+        {
+            var line = new StringBuilder();
+            foreach (var s in segs)
+            {
+                if (s.Picture != null) { line.Append($"![{(string.IsNullOrWhiteSpace(s.Picture.AltText) ? "图片" : s.Picture.AltText)}](image)"); continue; }
+                if (s.Equation != null) { line.Append($"`{FormatEquationText(s.Equation)}`"); continue; }
+                var t = s.Text;
+                if (t.Length == 0) continue;
+                if (s.Link is { } link)
+                {
+                    var target = link.Kind == HyperlinkKind.Internal ? "#" + (link.Anchor ?? link.Target) : link.Target;
+                    line.Append($"[{t}]({target})");
+                    continue;
+                }
+                if (string.Equals(s.FontFamily, "Consolas", StringComparison.OrdinalIgnoreCase)) line.Append($"`{t}`");
+                else if (s.Bold && !suppressBold && s.Italic) line.Append($"***{t}***");
+                else if (s.Bold && !suppressBold) line.Append($"**{t}**");
+                else if (s.Italic) line.Append($"*{t}*");
+                else line.Append(t);
+            }
+            return line.ToString();
+        }
+        foreach (var block in document.Blocks)
+        {
+            if (block is TextParagraph p)
+            {
+                var nonEmptyText = p.Segments.Where(s => s.Picture == null && s.Equation == null && !string.IsNullOrWhiteSpace(s.Text)).ToList();
+                var isHeading = p.ListKind == ListKind.None && nonEmptyText.Count > 0 &&
+                    p.Segments.All(s => s.Picture == null && s.Equation == null) &&
+                    nonEmptyText.All(s => s.Bold && s.FontSizePoints >= 15.0);
+                if (isHeading)
+                {
+                    var sz = nonEmptyText.Max(s => s.FontSizePoints);
+                    var prefix = sz >= 20 ? "# " : sz >= 17 ? "## " : "### ";
+                    sb.AppendLine(prefix + RenderSegments(p.Segments, suppressBold: true));
+                }
+                else if (p.ListKind != ListKind.None)
+                {
+                    var indent = new string(' ', Math.Clamp((int)Math.Round(p.LeftIndent / 18.0), 0, 6) * 2);
+                    if (p.ListKind == ListKind.Bullet) sb.AppendLine($"{indent}- {RenderSegments(p.Segments, false)}");
+                    else
+                    {
+                        var num = listCounters.TryGetValue(p.ListId, out var next) ? next : p.ListStart;
+                        listCounters[p.ListId] = num + 1;
+                        sb.AppendLine($"{indent}{num}. {RenderSegments(p.Segments, false)}");
+                    }
+                }
+                else sb.AppendLine(RenderSegments(p.Segments, false));
+            }
+            else if (block is DocumentTable table)
+            {
+                var cols = table.ColumnWidths.Count;
+                for (var r = 0; r < table.Rows.Count; r++)
+                {
+                    var cells = new List<string>();
+                    foreach (var cell in table.Rows[r].Cells)
+                    {
+                        var text = string.Join("<br>", cell.Paragraphs.Select(cp => RenderSegments(cp.Segments, r == 0))).Replace("|", "\\|");
+                        cells.Add(text);
+                        for (var sp = 1; sp < cell.ColumnSpan; sp++) cells.Add("");
+                    }
+                    while (cells.Count < cols) cells.Add("");
+                    sb.AppendLine("| " + string.Join(" | ", cells.Take(cols)) + " |");
+                    if (r == 0) sb.AppendLine("| " + string.Join(" | ", Enumerable.Repeat("---", cols)) + " |");
+                }
+                sb.AppendLine();
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string RenderPlainText(TextDocument document)
+    {
+        var sb = new StringBuilder();
+        var listCounters = new Dictionary<int, int>();
+        string PlainPara(TextParagraph p) => string.Concat(p.Segments.Select(s =>
+            s.Equation != null ? FormatEquationText(s.Equation) : s.Picture != null ? "" : s.Text));
+        foreach (var block in document.Blocks)
+        {
+            if (block is TextParagraph p)
+            {
+                var prefix = "";
+                if (p.ListKind == ListKind.Bullet) prefix = "• ";
+                else if (p.ListKind == ListKind.Decimal)
+                {
+                    var num = listCounters.TryGetValue(p.ListId, out var next) ? next : p.ListStart;
+                    listCounters[p.ListId] = num + 1;
+                    prefix = $"{num}. ";
+                }
+                sb.AppendLine(prefix + PlainPara(p));
+            }
+            else if (block is DocumentTable table)
+            {
+                foreach (var row in table.Rows)
+                    sb.AppendLine(string.Join("\t", row.Cells.Select(c => string.Join(" ", c.Paragraphs.Select(PlainPara)))));
+            }
+        }
+        return sb.ToString();
     }
 
     private static List<TextSegment> ParseMarkdownInlines(string text, bool baseBold, double fontSize)

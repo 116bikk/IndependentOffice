@@ -370,6 +370,10 @@ public partial class MainWindow : Window
         { SaveAs(); e.Handled = true; return; }
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.V && Editor.IsKeyboardFocusWithin)
         { PastePlainTextCommand(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Return && Editor.IsKeyboardFocusWithin)
+        { InsertPageBreak(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.Oem5 || e.Key == Key.OemBackslash) && Editor.IsKeyboardFocusWithin)
+        { ClearFormatting(); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K && Editor.IsKeyboardFocusWithin)
         { ShowHyperlinkDialog(SelectedHyperlink()); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.F || e.Key == Key.H))
