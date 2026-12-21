@@ -31,6 +31,12 @@ public partial class MainWindow
             ItalicButton.IsChecked = selection.GetPropertyValue(TextElement.FontStyleProperty) is FontStyle style && style != FontStyles.Normal;
             var decorations = selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
             UnderlineButton.IsChecked = decorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true;
+            if (StrikeButton != null) StrikeButton.IsChecked = decorations?.Any(d => d.Location == TextDecorationLocation.Strikethrough) == true;
+            if (ColorSwatch != null)
+            {
+                var fg = selection.GetPropertyValue(TextElement.ForegroundProperty) as SolidColorBrush;
+                ColorSwatch.Background = fg != null && SelectedHyperlink() == null ? fg : Brushes.Black;
+            }
             FontChoice.Text = selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily font ? font.Source : "";
             SizeChoice.Text = selection.GetPropertyValue(TextElement.FontSizeProperty) is double size ?
                 ChineseTypography.Format(Math.Round(size * 0.75 * 2, MidpointRounding.AwayFromZero) / 2) : "";
@@ -45,7 +51,10 @@ public partial class MainWindow
             Editor.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
             Editor.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
             if (SelectedHyperlink() == null)
+            {
                 Editor.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, new TextDecorationCollection());
+                Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, Brushes.Black);
+            }
             Editor.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily("Microsoft YaHei"));
             Editor.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, 18.0);
         }
@@ -53,6 +62,69 @@ public partial class MainWindow
         TypographyStatus.Text = "已清除文字格式";
         Editor.Focus(); UpdateFormattingState();
     }
+    internal void ToggleStrikethrough()
+    {
+        var current = Editor.Selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
+        var hasUnderline = current?.Any(d => d.Location == TextDecorationLocation.Underline) == true;
+        var hasStrike = current?.Any(d => d.Location == TextDecorationLocation.Strikethrough) == true;
+        Editor.BeginChange();
+        try { Editor.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, DocumentBridge.BuildDecorations(hasUnderline, !hasStrike)); }
+        finally { Editor.EndChange(); }
+        Editor.Focus(); UpdateTypographyState();
+    }
+    private void StrikethroughClick(object sender, RoutedEventArgs e) => ToggleStrikethrough();
+    internal bool ApplyTextColor(string? hex)
+    {
+        var brush = string.IsNullOrWhiteSpace(hex) || hex.Equals("000000", StringComparison.OrdinalIgnoreCase)
+            ? Brushes.Black : DocumentBridge.ParseHexBrush(hex.Trim().TrimStart('#'));
+        if (brush == null) { TypographyStatus.Text = "文字颜色无效"; return false; }
+        Editor.BeginChange();
+        try { Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush); }
+        finally { Editor.EndChange(); }
+        TypographyStatus.Text = brush == Brushes.Black ? "已恢复默认文字颜色" : "已应用文字颜色";
+        Editor.Focus(); UpdateTypographyState();
+        return true;
+    }
+    private void TextColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item) ApplyTextColor(item.Tag as string);
+    }
+    internal bool ApplyHeadingStyle(int level)
+    {
+        if (level < 0 || level > 3) return false;
+        var paragraphs = SelectedParagraphs();
+        if (paragraphs.Count == 0) return false;
+        var (bold, size, before, after) = level switch
+        {
+            1 => (true, 22.0, 12.0, 6.0),
+            2 => (true, 18.0, 10.0, 4.0),
+            3 => (true, 15.0, 8.0, 4.0),
+            _ => (false, 13.5, 0.0, 0.0)
+        };
+        Editor.BeginChange();
+        try
+        {
+            foreach (var p in paragraphs)
+            {
+                var range = new TextRange(p.ContentStart, p.ContentEnd);
+                range.ApplyPropertyValue(TextElement.FontWeightProperty, bold ? FontWeights.Bold : FontWeights.Normal);
+                range.ApplyPropertyValue(TextElement.FontSizeProperty, size * 4 / 3);
+                var left = double.IsNaN(p.Margin.Left) ? 0 : p.Margin.Left;
+                var right = double.IsNaN(p.Margin.Right) ? 0 : p.Margin.Right;
+                range.ApplyPropertyValue(Block.MarginProperty, new Thickness(left, before * 4 / 3, right, after * 4 / 3));
+            }
+        }
+        finally { Editor.EndChange(); }
+        TypographyStatus.Text = level == 0 ? "已应用正文样式" : $"已应用标题 {level} 样式";
+        RefreshDirtyState(); UpdateTitle(); UpdateDocumentInfo(); UpdateFormattingState(); Editor.Focus();
+        return true;
+    }
+    private void HeadingStyleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string raw } && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var level))
+            ApplyHeadingStyle(level);
+    }
+    private void ClearFormattingClick(object sender, RoutedEventArgs e) => ClearFormatting();
     internal bool ApplyFontSize(double points)
     {
         if (!double.IsFinite(points) || points < 1 || points > 400 || Math.Abs(points * 2 - Math.Round(points * 2)) > 0.00001)

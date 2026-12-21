@@ -97,16 +97,21 @@ public static partial class DocxStore
         if (!double.IsFinite(segment.FontSizePoints) || segment.FontSizePoints < 1 || segment.FontSizePoints > 400 ||
             Math.Abs(segment.FontSizePoints * 2 - Math.Round(segment.FontSizePoints * 2)) > 0.00001 ||
             string.IsNullOrWhiteSpace(segment.FontFamily)) throw new InvalidDataException("字体或字号无效，支持 1–400 磅。");
+        if (segment.Color != null && (segment.Color.Length != 6 || !segment.Color.All(Uri.IsHexDigit)))
+            throw new InvalidDataException("文字颜色格式无效，应为 6 位十六进制 RGB。");
         var halfPoints = Math.Round(segment.FontSizePoints * 2, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
         var properties = new W.RunProperties();
-        // Child order follows the strict run-property schema. Color has to precede size and underline.
+        // Child order follows the strict run-property schema. Strike precedes color; color precedes size and underline.
         if (hyperlink) properties.Append(new W.RunStyle { Val = "Hyperlink" });
         properties.Append(new W.RunFonts { Ascii = segment.FontFamily, HighAnsi = segment.FontFamily, EastAsia = segment.FontFamily, ComplexScript = segment.FontFamily });
         properties.Append(new W.Bold { Val = segment.Bold });
         properties.Append(new W.BoldComplexScript { Val = segment.Bold });
         properties.Append(new W.Italic { Val = segment.Italic });
         properties.Append(new W.ItalicComplexScript { Val = segment.Italic });
+        if (segment.Strikethrough) properties.Append(new W.Strike());
         if (hyperlink) properties.Append(new W.Color { Val = "0563C1" });
+        else if (segment.Color != null && !segment.Color.Equals("000000", StringComparison.OrdinalIgnoreCase))
+            properties.Append(new W.Color { Val = segment.Color.ToUpperInvariant() });
         properties.Append(new W.FontSize { Val = halfPoints });
         properties.Append(new W.FontSizeComplexScript { Val = halfPoints });
         properties.Append(new W.Underline { Val = segment.Underline ? W.UnderlineValues.Single : W.UnderlineValues.None });
@@ -490,6 +495,12 @@ public static partial class DocxStore
         var properties = run.RunProperties;
         var italic = properties?.Italic;
         var isItalic = italic != null && (italic.Val == null || italic.Val.Value);
+        var strike = properties?.Strike;
+        var isStrike = strike != null && (strike.Val == null || strike.Val.Value);
+        string? textColor = null;
+        if (!insideHyperlink && properties?.Color?.Val?.Value is { Length: 6 } hex &&
+            hex.All(Uri.IsHexDigit) && !hex.Equals("000000", StringComparison.OrdinalIgnoreCase))
+            textColor = hex.ToUpperInvariant();
         var underline = properties?.Underline;
         if (underline?.Val != null && underline.Val.Value != W.UnderlineValues.Single && underline.Val.Value != W.UnderlineValues.None)
             throw new NotSupportedException("当前只支持单下划线，不支持其他下划线样式。");
@@ -509,7 +520,7 @@ public static partial class DocxStore
         void FlushText()
         {
             if (text.Length == 0) return;
-            segments.Add(new TextSegment(text, isBold, isItalic, isUnderline, family, points, Link: link));
+            segments.Add(new TextSegment(text, isBold, isItalic, isUnderline, family, points, Link: link, Color: textColor, Strikethrough: isStrike));
             text = "";
         }
         foreach (var item in run.ChildElements)

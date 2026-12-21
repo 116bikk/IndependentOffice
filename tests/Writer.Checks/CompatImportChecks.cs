@@ -196,7 +196,7 @@ internal static class CompatImportChecks
         var gbkPath = Path.Combine(root, "计划书草稿.txt");
         File.WriteAllBytes(gbkPath, Encoding.GetEncoding("GB18030").GetBytes("第一行中文\r\n第二行正文"));
         var mdPath = Path.Combine(root, "readme-note.md");
-        File.WriteAllText(mdPath, "# 标题\n含**粗体**、*斜体*、`代码`与[官网](https://example.com)以及[跳到章节](#第二章)\n- 项一\n  - 子项\n1. 步骤一\n2. 步骤二\n| 指标 | 目标 |\n| --- | --- |\n| 用户 | 10万 |\n## 第二章\n正文结束", new UTF8Encoding(false));
+        File.WriteAllText(mdPath, "# 标题\n含**粗体**、*斜体*、~~删除线~~、`代码`与[官网](https://example.com)以及[跳到章节](#第二章)\n- 项一\n  - 子项\n1. 步骤一\n2. 步骤二\n| 指标 | 目标 |\n| --- | --- |\n| 用户 | 10万 |\n## 第二章\n正文结束", new UTF8Encoding(false));
         var badDrop = Path.Combine(root, "ignored.bin");
         File.WriteAllBytes(badDrop, new byte[] { 1, 2, 3 });
         var dropWin = new MainWindow();
@@ -217,6 +217,7 @@ internal static class CompatImportChecks
         Require(ParaText(mdModel.Paragraphs[0]) == "标题" && mdModel.Paragraphs[0].Segments.All(s => s.Bold && s.FontSizePoints == 22), "Markdown H1 failed");
         var inlinePara = mdModel.Paragraphs[1];
         Require(inlinePara.Segments.Any(s => s.Text == "粗体" && s.Bold) && inlinePara.Segments.Any(s => s.Text == "斜体" && s.Italic) &&
+            inlinePara.Segments.Any(s => s.Text == "删除线" && s.Strikethrough) &&
             inlinePara.Segments.Any(s => s.Text == "官网" && s.Link?.Kind == HyperlinkKind.Web) &&
             inlinePara.Segments.Any(s => s.Text == "跳到章节" && s.Link?.Kind == HyperlinkKind.Internal && s.Link.Anchor == "第二章"), "Markdown inline styles/links failed");
         var bullets = mdModel.Paragraphs.Where(p => p.ListKind == ListKind.Bullet).ToList();
@@ -235,7 +236,7 @@ internal static class CompatImportChecks
         dropWin.ExportDocument(exportedTxt, "txt");
         var mdOut = File.ReadAllText(exportedMd, Encoding.UTF8);
         var txtOut = File.ReadAllText(exportedTxt, Encoding.UTF8);
-        Require(mdOut.Contains("# 标题") && mdOut.Contains("**粗体**") && mdOut.Contains("| 指标 | 目标 |") && mdOut.Contains("| 用户 | 10万 |"), "Markdown export missing expected syntax: " + mdOut);
+        Require(mdOut.Contains("# 标题") && mdOut.Contains("**粗体**") && mdOut.Contains("~~删除线~~") && mdOut.Contains("| 指标 | 目标 |") && mdOut.Contains("| 用户 | 10万 |"), "Markdown export missing expected syntax: " + mdOut);
         Require(txtOut.Contains("指标\t目标") && txtOut.Contains("用户\t10万") && txtOut.Contains("1. 步骤一"), "Plain-text export missing expected table/list content");
         Require(dropWin.TryJumpToAnchor("第二章") && DocumentBridge.Text(dropWin.Editor.CaretPosition.Paragraph!.ContentStart, dropWin.Editor.CaretPosition.Paragraph!.ContentEnd).Trim() == "第二章",
             "Internal anchor jump did not move caret to matching heading");
@@ -305,6 +306,43 @@ internal static class CompatImportChecks
         fmtWin.SaveDocument(pbFile);
         Require(DocxStore.Load(pbFile).Paragraphs[1].PageBreakBefore, "Inserted page break did not persist through DOCX");
         results.Add("PASS: DOCX footnotes extract as [1] + end notes; ClearFormatting resets styles and InsertPageBreak persists through DOCX");
+
+        // Seventh sample: text color & strikethrough strict DOCX round-trip + schema validation, heading styles, and sidebar outline jump.
+        var richWin = new MainWindow();
+        richWin.Editor.ApplyTemplate();
+        richWin.Editor.Selection.Text = "项目背景\r\n市场分析\r\n重点提示";
+        var allParas = DocumentBridge.Paragraphs(richWin.Editor.Document).ToList();
+        richWin.Editor.Selection.Select(allParas[0].ContentStart, allParas[0].ContentEnd);
+        Require(richWin.ApplyHeadingStyle(1), "ApplyHeadingStyle(1) failed");
+        richWin.Editor.Selection.Select(allParas[1].ContentStart, allParas[1].ContentEnd);
+        Require(richWin.ApplyHeadingStyle(2), "ApplyHeadingStyle(2) failed");
+        richWin.Editor.Selection.Select(allParas[2].ContentStart, allParas[2].ContentEnd);
+        Require(richWin.ApplyTextColor("C62828"), "ApplyTextColor failed");
+        richWin.ToggleStrikethrough();
+        var styledModel = DocumentBridge.FromFlow(richWin.Editor.Document);
+        var tipSeg = styledModel.Paragraphs[2].Segments.Single();
+        Require(tipSeg.Color == "C62828" && tipSeg.Strikethrough, $"Color/strikethrough not captured: color={tipSeg.Color}, strike={tipSeg.Strikethrough}");
+        Require(richWin.OutlinePanel.Visibility == System.Windows.Visibility.Visible && richWin.OutlineItems.Children.Count == 2,
+            "Outline did not list the two headings: " + richWin.OutlineItems.Children.Count);
+        var secondOutlineBtn = (System.Windows.Controls.Button)richWin.OutlineItems.Children[1];
+        secondOutlineBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(DocumentBridge.Text(richWin.Editor.CaretPosition.Paragraph!.ContentStart, richWin.Editor.CaretPosition.Paragraph!.ContentEnd).Trim() == "市场分析",
+            "Clicking outline item did not jump caret to heading 2");
+        var styledDocx = Path.Combine(root, "color-strike-headings.docx");
+        richWin.SaveDocument(styledDocx);
+        using (var pkg = WordprocessingDocument.Open(styledDocx, false))
+        {
+            var schemaErrors = new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(pkg).ToList();
+            Require(schemaErrors.Count == 0, "Color/strikethrough DOCX failed schema validation: " + string.Join("; ", schemaErrors.Select(e => e.Description)));
+        }
+        var reloadedStyled = DocxStore.Load(styledDocx);
+        var reloadedTip = reloadedStyled.Paragraphs[2].Segments.Single();
+        Require(reloadedTip.Color == "C62828" && reloadedTip.Strikethrough &&
+            reloadedStyled.Paragraphs[0].Segments.Single().FontSizePoints == 22 &&
+            reloadedStyled.Paragraphs[1].Segments.Single().FontSizePoints == 18, "Color/strikethrough/headings did not round-trip strictly");
+        richWin.Editor.Selection.Select(allParas[1].ContentStart, allParas[1].ContentEnd);
+        Require(richWin.ApplyHeadingStyle(0) && richWin.OutlineItems.Children.Count == 1, "Reverting heading to body did not update outline");
+        results.Add("PASS: text color and strikethrough round-trip schema-valid DOCX; heading styles populate sidebar outline and jump on click");
         return results;
     }
 }

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/UI-WPF-55779E?style=flat-square" alt="WPF 桌面界面">
   <img src="https://img.shields.io/badge/Status-Preview-65BDA9?style=flat-square" alt="开发预览版">
   <img src="https://img.shields.io/badge/License-MIT-4B8BEF?style=flat-square" alt="MIT 开源协议">
-  <a href="docs/verification.md"><img src="https://img.shields.io/badge/Verification-282%20PASS-3B9E7A?style=flat-square" alt="本机完整回归282项通过，非实时CI状态"></a>
+  <a href="docs/verification.md"><img src="https://img.shields.io/badge/Verification-283%20PASS-3B9E7A?style=flat-square" alt="本机完整回归283项通过，非实时CI状态"></a>
 </p>
 
 <p align="center">
@@ -86,8 +86,8 @@
 
 | 类型 | 当前支持 |
 | --- | --- |
-| 文字 | 中文输入、系统字体、自定义字体名称、16种中文字号与数字磅值、粗体/斜体/下划线、清除格式（`Ctrl+\`） |
-| 段落 | 对齐、段落间距、缩进、固定行距、一级项目符号与编号、插入分页符（`Ctrl+Enter`） |
+| 文字 | 中文输入、系统字体、自定义字体名称、16种中文字号与数字磅值、粗体/斜体/下划线/删除线、文字颜色、清除格式（`Ctrl+\`） |
+| 段落 | 对齐、快捷标题样式（`Ctrl+Alt+0/1/2/3`）与左侧大纲导航、段落间距、缩进、固定行距、一级项目符号与编号、插入分页符（`Ctrl+Enter`） |
 | 图片 | PNG/JPEG 行内图片、剪贴板截图直贴（`Ctrl+V`）、等比调整尺寸、拖动边框、删除与撤销 |
 | 表格 | 矩形表格、增删行列、横向合并与拆分单元格、列宽调整、单元格文字与基础边框 |
 | 公式 | 分式、上标、下标、平方根；可再次编辑的基础结构 |
@@ -179,20 +179,20 @@ SDK 脚本优先使用 `INDEPENDENTOFFICE_DOTNET_ROOT`，其次兼容原开发�
 | 保存 / 另存为 | `Ctrl+S` / `Ctrl+Shift+S` | 查找 / 替换 | `Ctrl+F` / `Ctrl+H` |
 | 撤销 / 重做 | `Ctrl+Z` / `Ctrl+Y` | 纯文本粘贴 | `Ctrl+Shift+V` |
 | 插入超链接 | `Ctrl+K` | 插入分页符 | `Ctrl+Enter` |
-| 清除文字格式 | `Ctrl+\` | 专注模式 | `F11` |
-| 切换文档 | `Ctrl+Tab` | 工作区 | `Ctrl+Shift+O` |
+| 清除文字格式 | `Ctrl+\` | 标题/正文样式 | `Ctrl+Alt+0/1/2/3` |
+| 切换文档 | `Ctrl+Tab` | 工作区 / 专注 | `Ctrl+Shift+O` / `F11` |
 | 分页预览与打印 | `Ctrl+P` | 纸张设置 | 顶部纸张样式菜单 |
 
 ## 把可验证的进展写清楚
 
 | 验证范围 | 当前结果 | 说明 |
 | --- | --- | --- |
-| 本机完整验收 | **282 PASS** | 包含严格往返、Word/WPS 兼容导入、Markdown/文本导入导出、剪贴板粘贴、表格合并拆分、分页打印与故障恢复 |
+| 本机完整验收 | **283 PASS** | 包含严格往返、文字颜色与删除线、大纲导航、Word/WPS 兼容导入、Markdown/文本导入导出、剪贴板粘贴、表格合并拆分、分页打印与故障恢复 |
 | 最近干净构建 | **0 警告 / 0 错误** | .NET 10、Windows x64 |
 | 故障恢复 | 已验证 | 含强制终止隔离子进程、加密副本回读和丰富内容保存重开 |
 | 运行包检查 | 已验证 | `scripts/check-pack.ps1` 与 `scripts/pack-desktop.ps1` 验证自包含 zip 结构与 UTF-8 条目 |
 
-以上结果为 **2026-12-16 本机验证结果**（`scripts/verify.ps1`），不是实时 CI 徽章，也不是功能完成百分比。测试方法见 [验证记录](docs/verification.md)，恢复机制见 [恢复设计](docs/recovery-design.md)，打印实测见 [打印验证](docs/print-validation.md)。
+以上结果为 **2026-12-21 本机验证结果**（`scripts/verify.ps1`），不是实时 CI 徽章，也不是功能完成百分比。测试方法见 [验证记录](docs/verification.md)，恢复机制见 [恢复设计](docs/recovery-design.md)，打印实测见 [打印验证](docs/print-validation.md)。
 
 <a id="roadmap"></a>
 

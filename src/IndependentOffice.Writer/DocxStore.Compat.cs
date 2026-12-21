@@ -29,7 +29,7 @@ public static partial class DocxStore
     }
     private sealed class CompatR
     {
-        public bool? B, I, U; public string? Sz, Ascii, East, HAnsi;
+        public bool? B, I, U, Strike; public string? Sz, Ascii, East, HAnsi, Color;
         public CompatR Copy() => (CompatR)MemberwiseClone();
     }
     private readonly record struct ThemeFonts(string? MajorEa, string? MinorEa, string? MajorLatin, string? MinorLatin);
@@ -102,7 +102,13 @@ public static partial class DocxStore
         if (rPr == null) return;
         if (rPr.GetFirstChild<W.Bold>() is { } b) target.B = b.Val == null || b.Val.Value;
         if (rPr.GetFirstChild<W.Italic>() is { } i) target.I = i.Val == null || i.Val.Value;
+        if (rPr.GetFirstChild<W.Strike>() is { } st) target.Strike = st.Val == null || st.Val.Value;
         if (rPr.GetFirstChild<W.Underline>() is { } u) target.U = u.Val == null || u.Val.Value != W.UnderlineValues.None;
+        if (rPr.GetFirstChild<W.Color>()?.Val?.Value is { } col)
+        {
+            if (col.Equals("auto", StringComparison.OrdinalIgnoreCase) || col.Equals("000000", StringComparison.OrdinalIgnoreCase)) target.Color = null;
+            else if (col.Length == 6 && col.All(Uri.IsHexDigit)) target.Color = col.ToUpperInvariant();
+        }
         if (rPr.GetFirstChild<W.FontSize>()?.Val?.Value is { } sz) target.Sz = sz;
         if (rPr.GetFirstChild<W.RunFonts>() is { } fonts)
         {
@@ -372,6 +378,8 @@ public static partial class DocxStore
                 }
                 if (rp.B != null) props.Append(rp.B.Value ? new W.Bold() : new W.Bold { Val = false });
                 if (rp.I != null) props.Append(rp.I.Value ? new W.Italic() : new W.Italic { Val = false });
+                if (rp.Strike == true) props.Append(new W.Strike());
+                if (rp.Color != null) props.Append(new W.Color { Val = rp.Color });
                 if (int.TryParse(rp.Sz, NumberStyles.None, Inv, out var half) && half >= 2 && half <= 800) props.Append(new W.FontSize { Val = rp.Sz });
                 if (rp.U != null) props.Append(new W.Underline { Val = rp.U.Value ? W.UnderlineValues.Single : W.UnderlineValues.None });
                 run.RunProperties?.Remove();
@@ -773,10 +781,12 @@ public static partial class DocxStore
                     continue;
                 }
                 if (string.Equals(s.FontFamily, "Consolas", StringComparison.OrdinalIgnoreCase)) line.Append($"`{t}`");
-                else if (s.Bold && !suppressBold && s.Italic) line.Append($"***{t}***");
-                else if (s.Bold && !suppressBold) line.Append($"**{t}**");
-                else if (s.Italic) line.Append($"*{t}*");
-                else line.Append(t);
+                else
+                {
+                    var piece = s.Bold && !suppressBold && s.Italic ? $"***{t}***" : s.Bold && !suppressBold ? $"**{t}**" : s.Italic ? $"*{t}*" : t;
+                    if (s.Strikethrough) piece = $"~~{piece}~~";
+                    line.Append(piece);
+                }
             }
             return line.ToString();
         }
@@ -912,6 +922,17 @@ public static partial class DocxStore
                     Flush();
                     segments.Add(new TextSegment(text[(i + 1)..close], baseBold, Italic: true, FontSizePoints: fontSize));
                     i = close + 1;
+                    continue;
+                }
+            }
+            if (i + 1 < text.Length && text[i] == '~' && text[i + 1] == '~')
+            {
+                var close = text.IndexOf("~~", i + 2, StringComparison.Ordinal);
+                if (close > i + 2)
+                {
+                    Flush();
+                    segments.Add(new TextSegment(text[(i + 2)..close], baseBold, FontSizePoints: fontSize, Strikethrough: true));
+                    i = close + 2;
                     continue;
                 }
             }

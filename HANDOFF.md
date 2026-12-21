@@ -17,3 +17,5 @@
 2026-11-24：WRITER-022 增加普通超链接。插入菜单和 Ctrl+K 可写入显示文字以及 http(s)、mailto、文件路径或 #文档内位置；同一文本容器里编辑、删除和撤销。仿 Word 的 Hyperlink 样式、仿 WPS 的同名字符样式、文件链接和文档内锚点可以往返。简单 HYPERLINK 域保存为普通超链接。带未知开关的 HYPERLINK 域和链接内修订按原标记保留。链接内图片、其他域、段落修订和不受支持的表格仍拒绝打开，不改原文件。页眉页脚、脚注和批注若同时存在，状态栏说明它们不会写入副本。书签目的地、链接颜色和 PDF 可点击注释仍未做。本环境没有 .NET SDK 和 WPF 桌面，`scripts/verify.ps1` 未运行。不得声称与 Word/WPS 版式一致，也不得声称完整还原 WPS。
 
 2026-12-17：补齐 .NET 10.0.405 环境并跑通 `scripts/verify.ps1`（282 PASS，0 警告 0 错误）。新增 `DocxStore.Compat.cs` 兼容导入模式（支持 Word/WPS 分节、样式与主题字体 `Hans`、中文字符/行缩进、多级列表、文本框及 `mc:AlternateContent`、脚注/尾注提取、BMP/GIF/WebP 转码缩放、模板表格控件）、表格横向合并与拆分、拖放打开、`.md`（含表格）/`.txt`（UTF-8/GB18030）导入导出、另存为（`Ctrl+Shift+S`）、安全剪贴板与截图粘贴、`#锚点` 跳转、`Ctrl+Enter` 分页符与 `Ctrl+\` 清除格式。已补充 MIT `LICENSE`、刷新 `README.md`，并用 `scripts/pack-desktop.ps1` 生成最新 `win-x64` 自包含发布 zip（未签名）。仍不得声称与 Word/WPS 版式一致或完整还原 WPS。
+
+2026-12-21：新增文字 RGB 颜色与删除线全链路支持（模型、WPF 桥接、严格/兼容 DOCX 架构零错误往返、Markdown `~~删除线~~`）、工具栏色板/删除线/快捷标题样式（`Ctrl+Alt+0/1/2/3`）及左侧文档大纲跳转；`scripts/verify.ps1` 通过 **283 PASS**（0 警告 0 错误），打包 `v0.2.0-preview` 自包含 zip。

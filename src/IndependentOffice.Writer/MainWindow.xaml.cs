@@ -374,6 +374,11 @@ public partial class MainWindow : Window
         { InsertPageBreak(); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.Oem5 || e.Key == Key.OemBackslash) && Editor.IsKeyboardFocusWithin)
         { ClearFormatting(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && Editor.IsKeyboardFocusWithin)
+        {
+            int heading = e.Key switch { Key.D0 => 0, Key.D1 => 1, Key.D2 => 2, Key.D3 => 3, _ => -1 };
+            if (heading >= 0) { ApplyHeadingStyle(heading); e.Handled = true; return; }
+        }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K && Editor.IsKeyboardFocusWithin)
         { ShowHyperlinkDialog(SelectedHyperlink()); e.Handled = true; return; }
         if (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.F || e.Key == Key.H))

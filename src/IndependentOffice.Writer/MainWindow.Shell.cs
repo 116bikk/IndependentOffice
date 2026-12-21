@@ -139,5 +139,40 @@ public partial class MainWindow
             };
             DocumentItems.Children.Add(button);
         }
+        UpdateOutline();
+    }
+    internal void UpdateOutline()
+    {
+        if (OutlinePanel == null || OutlineItems == null || Editor?.Document == null) return;
+        OutlineItems.Children.Clear();
+        var headings = new System.Collections.Generic.List<(Paragraph Paragraph, string Title, int Level)>();
+        foreach (var block in Editor.Document.Blocks)
+        {
+            if (block is not Paragraph p) continue;
+            var text = DocumentBridge.Text(p.ContentStart, p.ContentEnd).Trim();
+            if (text.Length == 0) continue;
+            var runs = p.Inlines.OfType<Run>().Where(r => !string.IsNullOrWhiteSpace(r.Text)).ToList();
+            if (runs.Count == 0 || !runs.All(r => r.FontWeight.ToOpenTypeWeight() >= 700)) continue;
+            var maxPt = runs.Max(r => Math.Round(r.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2);
+            if (maxPt < 15.0) continue;
+            var level = maxPt >= 20.0 ? 1 : maxPt >= 17.0 ? 2 : 3;
+            headings.Add((p, text.Replace("\r", " ").Replace("\n", " "), level));
+        }
+        OutlinePanel.Visibility = headings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (paragraph, title, level) in headings)
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("Action"),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(8 + (level - 1) * 10, 6, 6, 6),
+                Margin = new Thickness(0, 1, 0, 1),
+                ToolTip = title,
+                Content = new TextBlock { Text = title, FontSize = level == 1 ? 12.5 : 11.5, FontWeight = level == 1 ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 156 - (level - 1) * 10 }
+            };
+            ((TextBlock)button.Content).SetResourceReference(TextBlock.ForegroundProperty, "Brush536178");
+            button.Click += (_, _) => { Editor.CaretPosition = paragraph.ContentStart; paragraph.BringIntoView(); Editor.Focus(); };
+            OutlineItems.Children.Add(button);
+        }
     }
 }

@@ -271,7 +271,7 @@ public static class Hyperlinks
     {
         inline.FontWeight = segment.Bold ? FontWeights.Bold : FontWeights.Normal;
         inline.FontStyle = segment.Italic ? FontStyles.Italic : FontStyles.Normal;
-        inline.TextDecorations = segment.Underline ? TextDecorations.Underline : new TextDecorationCollection();
+        inline.TextDecorations = DocumentBridge.BuildDecorations(segment.Underline, segment.Strikethrough);
         inline.FontFamily = new FontFamily(string.IsNullOrWhiteSpace(segment.FontFamily) ? "Microsoft YaHei" : segment.FontFamily);
         inline.FontSize = (segment.FontSizePoints < 1 ? 13.5 : segment.FontSizePoints) * 4 / 3;
     }

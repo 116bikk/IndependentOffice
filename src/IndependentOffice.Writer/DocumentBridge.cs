@@ -105,8 +105,10 @@ public static class DocumentBridge
                 if (text.Length == 0 && link == null) return;
                 var segment = new TextSegment(text, inline.FontWeight.ToOpenTypeWeight() >= 700,
                     inline.FontStyle == FontStyles.Italic || inline.FontStyle == FontStyles.Oblique,
-                    HasUnderline(inline), inline.FontFamily?.Source ?? "Microsoft YaHei",
-                    Math.Round(inline.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2, Link: link);
+                    HasDecoration(inline, TextDecorationLocation.Underline), inline.FontFamily?.Source ?? "Microsoft YaHei",
+                    Math.Round(inline.FontSize * 0.75 * 2, MidpointRounding.AwayFromZero) / 2, Link: link,
+                    Color: link == null ? ForegroundHex(inline) : null,
+                    Strikethrough: HasDecoration(inline, TextDecorationLocation.Strikethrough));
                 var preserved = link?.Kind == HyperlinkKind.Preserved || parts.Count > 0 && parts[^1].Link?.Kind == HyperlinkKind.Preserved;
                 if (text.Length > 0 && !preserved && parts.Count > 0 && parts[^1] with { Text = text } == segment)
                     parts[^1] = parts[^1] with { Text = parts[^1].Text + text };
@@ -227,25 +229,56 @@ public static class DocumentBridge
         DocumentPage.Set(flow, document.Page);
         return flow;
     }
-    private static bool HasUnderline(Inline inline)
+    private static bool HasDecoration(Inline inline, TextDecorationLocation location)
     {
         // A local value overrides ancestor decorations. Hyperlink's own underline is
-        // the link chrome; each run keeps the underline stored in the document.
+        // the link chrome; each run keeps the decorations stored in the document.
         if (inline.ReadLocalValue(Inline.TextDecorationsProperty) is TextDecorationCollection own)
-            return own.Any(decoration => decoration.Location == TextDecorationLocation.Underline);
+            return own.Any(decoration => decoration.Location == location);
         for (DependencyObject? current = inline.Parent; current is Inline ancestor; current = ancestor.Parent)
         {
             if (ancestor is Hyperlink) continue;
-            if (ancestor.TextDecorations?.Any(decoration => decoration.Location == TextDecorationLocation.Underline) == true) return true;
+            if (ancestor.TextDecorations?.Any(decoration => decoration.Location == location) == true) return true;
         }
         return false;
+    }
+    private static string? ForegroundHex(Inline inline)
+    {
+        for (DependencyObject? current = inline; current is Inline node; current = node.Parent)
+        {
+            if (node is Hyperlink) return null;
+            if (node.ReadLocalValue(TextElement.ForegroundProperty) is System.Windows.Media.SolidColorBrush brush)
+            {
+                var c = brush.Color;
+                if (c.R == 0 && c.G == 0 && c.B == 0) return null;
+                return $"{c.R:X2}{c.G:X2}{c.B:X2}";
+            }
+        }
+        return null;
+    }
+    internal static TextDecorationCollection BuildDecorations(bool underline, bool strikethrough)
+    {
+        var list = new TextDecorationCollection();
+        if (underline) foreach (var d in TextDecorations.Underline) list.Add(d);
+        if (strikethrough) foreach (var d in TextDecorations.Strikethrough) list.Add(d);
+        return list;
+    }
+    internal static System.Windows.Media.SolidColorBrush? ParseHexBrush(string? hex)
+    {
+        if (string.IsNullOrEmpty(hex) || hex.Length != 6 || !hex.All(Uri.IsHexDigit)) return null;
+        if (hex.Equals("000000", StringComparison.OrdinalIgnoreCase)) return null;
+        var r = byte.Parse(hex[..2], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+        var g = byte.Parse(hex[2..4], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+        var b = byte.Parse(hex[4..6], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+        return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
     }
     private static void ApplyStyle(Inline inline, TextSegment segment)
     {
         inline.FontWeight = segment.Bold ? FontWeights.Bold : FontWeights.Normal;
         inline.FontStyle = segment.Italic ? FontStyles.Italic : FontStyles.Normal;
-        inline.TextDecorations = segment.Underline ? TextDecorations.Underline : new TextDecorationCollection();
+        inline.TextDecorations = BuildDecorations(segment.Underline, segment.Strikethrough);
         inline.FontFamily = new System.Windows.Media.FontFamily(segment.FontFamily);
         inline.FontSize = segment.FontSizePoints * 4 / 3;
+        if (ParseHexBrush(segment.Color) is { } brush) inline.Foreground = brush;
     }
 }

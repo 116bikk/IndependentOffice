@@ -8,7 +8,7 @@ public enum ListKind { None, Bullet, Decimal }
 public record InlinePicture(string Base64, string ContentType, double WidthPoints, double HeightPoints, string AltText = "");
 public record TextSegment(string Text, bool Bold, bool Italic = false, bool Underline = false,
     string FontFamily = "Microsoft YaHei", double FontSizePoints = 13.5, InlinePicture? Picture = null, InlineEquation? Equation = null,
-    HyperlinkData? Link = null);
+    HyperlinkData? Link = null, string? Color = null, bool Strikethrough = false);
 public enum EquationKind { Fraction, Superscript, Subscript, SquareRoot }
 public record InlineEquation(EquationKind Kind, string Base, string Argument = "");
 public enum HyperlinkKind { Web, Mail, File, Internal, External, Preserved }
